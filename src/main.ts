@@ -7,12 +7,15 @@ import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
-import { GrasslandScene } from './scenes/grassland/GrasslandScene';
-import { Hud } from './ui/Hud';
+import { GrasslandScene, heightAt } from './scenes/grassland/GrasslandScene';
+import { DebugPanel } from './ui/DebugPanel';
+import { Hud, loadWithOverlay } from './ui/Hud';
+import { stillCameraPose } from './ui/still';
 
 async function main(): Promise<void> {
   await initPhysics();
-  applyStyle(STYLE_PRESETS[parseParams(window.location.search).style]);
+  const params = parseParams(window.location.search);
+  applyStyle(STYLE_PRESETS[params.style]);
 
   const canvas = document.getElementById('app') as HTMLCanvasElement;
   const engine = new Engine(canvas);
@@ -26,31 +29,44 @@ async function main(): Promise<void> {
   const manager = new SceneManager({
     fader,
     context: { renderer: engine.renderer, camera: engine.camera },
-    onEnter: (scene, spawn) => player.attach(scene.physics, spawn),
+    onEnter: (scene, spawn) => {
+      player.attach(scene.physics, spawn);
+      if (params.still) {
+        // Fixed pose; player.update is skipped in still mode so nothing overrides it.
+        const pose = stillCameraPose(heightAt);
+        engine.camera.position.copy(pose.position);
+        engine.camera.lookAt(pose.target);
+        scene.playerPosition?.set(pose.position.x, heightAt(pose.position.x, pose.position.z), pose.position.z);
+      }
+    },
   });
   manager.register('grassland', () => new GrasslandScene());
 
-  hud.setPaused(true);
-  input.onLockChange((locked) => hud.setPaused(!locked));
-  window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
+  const debug = params.debug ? new DebugPanel(document.body) : null;
+  if (debug) engine.renderer.info.autoReset = false; // composer renders several passes per frame
+
+  if (!params.still) {
+    hud.setPaused(true);
+    input.onLockChange((locked) => hud.setPaused(!locked));
+    window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
+  }
 
   engine.start((dt, elapsed) => {
     const cur = manager.current;
     if (!cur) return;
-    player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked);
-    cur.physics.step(dt);
-    cur.playerPosition?.copy(player.position);
+    if (!params.still) {
+      player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked);
+      cur.physics.step(dt);
+      cur.playerPosition?.copy(player.position);
+    }
     cur.update(dt, elapsed);
     postfx.setScene(cur.scene);
+    if (debug) engine.renderer.info.reset();
     postfx.render();
+    if (debug) debug.frame(dt, engine.renderer.info.render.calls, engine.renderer.info.render.triangles);
   });
 
-  hud.setLoading('加载中…');
-  try {
-    await manager.goTo('grassland');
-  } finally {
-    hud.setLoading(null);
-  }
+  await loadWithOverlay(hud, () => manager.goTo('grassland'));
 }
 
 void main();

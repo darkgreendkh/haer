@@ -10,7 +10,7 @@ import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
-const heightAt = createHeightFn(WORLD.seed);
+export const heightAt = createHeightFn(WORLD.seed);
 
 /** Shadow-casting key light built from LIGHTING (add both the light and its target to the scene). */
 export function createSunLight(): THREE.DirectionalLight {

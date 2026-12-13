@@ -1,3 +1,4 @@
+export const LOADING_TEXT = '正在展开草原…';
 const PAUSE_TEXT = '点击继续 · WASD 移动 · Shift 奔跑 · 空格 跳跃 · Esc 暂停';
 
 export class Hud {
@@ -27,5 +28,15 @@ export class Hud {
   setLoading(text: string | null): void {
     this.loading.textContent = text ?? '';
     this.loading.style.display = text === null ? 'none' : 'flex';
+  }
+}
+
+/** Shows the loading overlay while `task` runs; always hides it afterwards (errors propagate). */
+export async function loadWithOverlay<T>(hud: Hud, task: () => Promise<T>): Promise<T> {
+  hud.setLoading(LOADING_TEXT);
+  try {
+    return await task();
+  } finally {
+    hud.setLoading(null);
   }
 }
