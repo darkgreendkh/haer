@@ -5,8 +5,8 @@ import { mulberry32 } from '../../core/random';
 
 export type HeightFn = (x: number, z: number) => number;
 
-const CASTLE_X = 0;
-const CASTLE_Z = -60;
+export const CASTLE_X = 0;
+export const CASTLE_Z = -60;
 const CASTLE_FLAT_RADIUS = 25;
 /** Distance over which a flattened pad blends back into the hills (kept wide so slopes stay gentle). */
 const PAD_BLEND = 40;

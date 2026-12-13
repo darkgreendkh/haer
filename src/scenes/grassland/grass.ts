@@ -21,9 +21,9 @@ const BASE_SINK = 0.03;
 const ROOT_COLOR = 0x2f5e24;
 const TIP_COLOR = 0xa3c45a;
 /** Wind blows toward +X with a slight +Z drift; gusts roll along +X. */
-const WIND_DIR = new THREE.Vector2(1, 0.3).normalize();
-const GUST_SPEED = 6;
-const GUST_SCALE = 1 / 22;
+export const WIND_DIR = new THREE.Vector2(1, 0.3).normalize();
+export const GUST_SPEED = 6;
+export const GUST_SCALE = 1 / 22;
 
 /** Keys "i,j" of chunks (cells [i*size, (i+1)*size) x [j*size, (j+1)*size)) whose centre is within radius of (px, pz). */
 export function chunksInRadius(px: number, pz: number, radius: number, chunkSize: number): string[] {
@@ -109,16 +109,15 @@ function createBladeGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-const VERT_PARS = /* glsl */ `
-#include <common>
+/**
+ * Shared wind GLSL (grass and flowers): uniforms, value noise and windBend(base), the tip offset per
+ * metre of height at world position `base` (steady lean + two sines + a scrolling gust).
+ */
+export const WIND_GLSL = /* glsl */ `
 uniform float uTime;
-uniform vec2 uPlayer;
-uniform float uFadeStart;
-uniform float uFadeEnd;
 uniform vec2 uWindDir;
 uniform float uGustSpeed;
 uniform float uGustScale;
-varying float vBladeT;
 float grassHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float grassNoise( vec2 p ) {
   vec2 i = floor( p );
@@ -127,6 +126,22 @@ float grassNoise( vec2 p ) {
   return mix( mix( grassHash( i ), grassHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( grassHash( i + vec2( 0.0, 1.0 ) ), grassHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+float windBend( vec3 base ) {
+  float sway = 0.6 * sin( uTime * 1.8 + base.x * 0.35 + base.z * 0.2 )
+             + 0.4 * sin( uTime * 3.1 + base.x * 0.13 - base.z * 0.47 );
+  vec2 gp = ( base.xz - vec2( uTime * uGustSpeed, 0.0 ) ) * uGustScale;
+  float gust = smoothstep( 0.35, 0.8, 0.65 * grassNoise( gp ) + 0.35 * grassNoise( gp * 2.3 + 5.0 ) );
+  return 0.1 + 0.1 * sway + 0.45 * gust;
+}
+`;
+
+const VERT_PARS = /* glsl */ `
+#include <common>
+uniform vec2 uPlayer;
+uniform float uFadeStart;
+uniform float uFadeEnd;
+varying float vBladeT;
+${WIND_GLSL}
 `;
 
 // Wind is computed in world space from the blade base and mapped back into instance space, so the
@@ -139,12 +154,8 @@ vBladeT = position.y;
   vec3 base = instanceMatrix[ 3 ].xyz;
   mat3 im = mat3( instanceMatrix );
   float bladeH = length( im[ 1 ] );
-  float sway = 0.6 * sin( uTime * 1.8 + base.x * 0.35 + base.z * 0.2 )
-             + 0.4 * sin( uTime * 3.1 + base.x * 0.13 - base.z * 0.47 );
-  vec2 gp = ( base.xz - vec2( uTime * uGustSpeed, 0.0 ) ) * uGustScale;
-  float gust = smoothstep( 0.35, 0.8, 0.65 * grassNoise( gp ) + 0.35 * grassNoise( gp * 2.3 + 5.0 ) );
   // Tip offset per metre of blade; the bend grows with the square of the height along the blade.
-  float bend = 0.1 + 0.1 * sway + 0.45 * gust;
+  float bend = windBend( base );
   vec2 d = uWindDir * bend * bladeH * position.y * position.y;
   // Drop the tip as it leans so the blade keeps roughly its length.
   vec3 windW = vec3( d.x, -0.5 * dot( d, d ) / max( bladeH, 1e-3 ), d.y );
@@ -167,7 +178,7 @@ diffuseColor.rgb *= mix( uRootColor, uTipColor, vBladeT );
 `;
 
 // Double-sided blades keep their up-facing normal on both faces instead of flipping it.
-const FRAG_NORMAL = /* glsl */ `
+export const FRAG_NORMAL = /* glsl */ `
 #include <normal_fragment_begin>
 normal = normalize( vNormal );
 nonPerturbedNormal = normal;

@@ -1,0 +1,165 @@
+import * as THREE from 'three';
+import { mulberry32 } from '../../core/random';
+import { createPaintedMaterial } from '../../render/painted';
+import { FRAG_NORMAL, GUST_SCALE, GUST_SPEED, WIND_DIR, WIND_GLSL } from './grass';
+import type { HeightFn } from './terrain';
+
+export const FLOWER_PATCHES = 40;
+const PER_PATCH_MIN = 80;
+const PER_PATCH_MAX = 150;
+const PATCH_RADIUS = 5;
+/** Wind bend relative to grass: flowers sway gently. */
+const WIND_AMPLITUDE = 0.35;
+const STEM_COLOR = 0x5b8c3a;
+/** White, pale yellow, pale purple, pink, sky blue. */
+const PETAL_COLORS = [0xf6f3ea, 0xf4e38e, 0xbaa6e2, 0xf2a9c2, 0x92c6ee];
+
+const VERT_PARS = /* glsl */ `
+#include <common>
+uniform float uAmp;
+${WIND_GLSL}
+`;
+
+// Same world-space wind as the grass, mapped back into instance space; instances are uniformly scaled.
+const VERT_BEGIN = /* glsl */ `
+vec3 transformed = vec3( position );
+#ifdef USE_INSTANCING
+{
+  vec3 base = instanceMatrix[ 3 ].xyz;
+  mat3 im = mat3( instanceMatrix );
+  float h = length( im[ 1 ] );
+  float t = clamp( position.y, 0.0, 1.0 );
+  vec2 d = uWindDir * windBend( base ) * uAmp * h * t * t;
+  vec3 windW = vec3( d.x, -0.5 * dot( d, d ) / max( h, 1e-3 ), d.y );
+  transformed += inverse( im ) * windW;
+}
+#endif
+`;
+
+function createFlowerMaterial(color: THREE.ColorRepresentation, uniforms: Record<string, THREE.IUniform>): THREE.MeshToonMaterial {
+  const mat = createPaintedMaterial({ color, side: THREE.DoubleSide });
+  const painted = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    painted.call(mat, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', VERT_PARS)
+      .replace('#include <begin_vertex>', VERT_BEGIN);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', FRAG_NORMAL);
+  };
+  mat.customProgramCacheKey = () => 'painted-flower';
+  return mat;
+}
+
+/** Unit-tall tapered stem strip (3 rows so it can bend); normals up. */
+function createStemGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  for (const [y, hw] of [[0, 0.03], [0.5, 0.025], [1, 0.02]]) pos.push(-hw, y, 0, hw, y, 0);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 1, 0]).flat(), 3));
+  geo.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]);
+  return geo;
+}
+
+/** Two crossed hexagonal petal discs centred at y = 1 (the stem top); normals up. */
+function createHeadGeometry(): THREE.BufferGeometry {
+  const r = 0.2;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (const plane of [0, 1]) {
+    const c = pos.length / 3;
+    pos.push(0, 1, 0);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      const u = Math.cos(a) * r;
+      const v = 1 + Math.sin(a) * r * 0.8;
+      pos.push(plane === 0 ? u : 0, v, plane === 0 ? 0 : u);
+    }
+    for (let k = 0; k < 6; k++) idx.push(c, c + 1 + k, c + 1 + ((k + 1) % 6));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => [0, 1, 0]).flat(), 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
+export interface Flowers {
+  group: THREE.Group;
+  update(elapsed: number): void;
+  dispose(): void;
+}
+
+/** Flower patches around the given centres: one InstancedMesh for stems and one for heads, shared by all patches. */
+export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z: number }>, seed: number): Flowers {
+  const rand = mulberry32(seed);
+  const uniforms = {
+    uTime: { value: 0 },
+    uWindDir: { value: WIND_DIR },
+    uGustSpeed: { value: GUST_SPEED },
+    uGustScale: { value: GUST_SCALE },
+    uAmp: { value: WIND_AMPLITUDE },
+  };
+  const stemGeo = createStemGeometry();
+  const headGeo = createHeadGeometry();
+  const stemMat = createFlowerMaterial(STEM_COLOR, uniforms);
+  const headMat = createFlowerMaterial(0xffffff, uniforms);
+
+  const max = centers.length * PER_PATCH_MAX;
+  const stems = new THREE.InstancedMesh(stemGeo, stemMat, max);
+  const heads = new THREE.InstancedMesh(headGeo, headMat, max);
+  heads.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const color = new THREE.Color();
+  let n = 0;
+  for (const c of centers) {
+    const count = PER_PATCH_MIN + Math.floor(rand() * (PER_PATCH_MAX - PER_PATCH_MIN + 1));
+    // Each patch is mostly one colour with a few strays.
+    const main = Math.floor(rand() * PETAL_COLORS.length);
+    for (let k = 0; k < count; k++) {
+      const r = PATCH_RADIUS * Math.sqrt(rand());
+      const a = rand() * Math.PI * 2;
+      const x = c.x + Math.cos(a) * r;
+      const z = c.z + Math.sin(a) * r;
+      const s = 0.3 + 0.25 * rand();
+      q.setFromAxisAngle(up, rand() * Math.PI * 2);
+      m.compose(new THREE.Vector3(x, heightAt(x, z) - 0.02, z), q, new THREE.Vector3(s, s, s));
+      stems.setMatrixAt(n, m);
+      heads.setMatrixAt(n, m);
+      const pick = rand() < 0.8 ? main : Math.floor(rand() * PETAL_COLORS.length);
+      const v = 0.92 + 0.16 * rand();
+      heads.setColorAt(n, color.set(PETAL_COLORS[pick]).multiplyScalar(v));
+      n++;
+    }
+  }
+  stems.count = n;
+  heads.count = n;
+  for (const mesh of [stems, heads]) {
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    // Pad for wind lean.
+    mesh.boundingSphere!.radius += 1;
+  }
+  const group = new THREE.Group();
+  group.name = 'flowers';
+  group.add(stems, heads);
+  return {
+    group,
+    update(elapsed) {
+      uniforms.uTime.value = elapsed;
+    },
+    dispose() {
+      stems.dispose();
+      heads.dispose();
+      stemGeo.dispose();
+      headGeo.dispose();
+      stemMat.dispose();
+      headMat.dispose();
+    },
+  };
+}

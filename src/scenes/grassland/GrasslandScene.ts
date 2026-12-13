@@ -6,6 +6,7 @@ import { createPaintedMaterial } from '../../render/painted';
 import { createCastlePlaceholder } from './castlePlaceholder';
 import { createClouds } from './clouds';
 import { type GrassField, createGrassField } from './grass';
+import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
@@ -38,6 +39,7 @@ export class GrasslandScene implements GameScene {
   private sky?: ReturnType<typeof createSky>;
   private clouds?: ReturnType<typeof createClouds>;
   private grass?: GrassField;
+  private props?: Props;
 
   async load(_ctx: SceneContext): Promise<void> {
     // The sky dome covers the background; the clear colour is only a fallback and matches the fog.
@@ -75,6 +77,13 @@ export class GrasslandScene implements GameScene {
       this.physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0, c.tiltX ?? 0);
     }
 
+    this.props = createProps(heightAt, WORLD.seed);
+    this.scene.add(this.props.group);
+    for (const c of this.props.colliders) {
+      if (c.kind === 'box') this.physics.addBox(c.center, c.halfExtents!, c.rotationY ?? 0);
+      else this.physics.addCylinder(c.center, c.radius!, c.halfHeight!);
+    }
+
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
     this.grass.prefill(this.playerPosition);
   }
@@ -87,11 +96,13 @@ export class GrasslandScene implements GameScene {
     this.sky?.update(elapsed);
     this.clouds?.update(dt);
     this.grass?.update(elapsed, this.playerPosition);
+    this.props?.update(elapsed);
   }
 
   dispose(): void {
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
+    this.props?.dispose();
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
