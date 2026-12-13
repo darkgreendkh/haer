@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RENDER, WORLD } from '../../config';
 import type { GameScene, SceneContext, SpawnPoint } from '../../core/GameScene';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
+import { createPaintedMaterial } from '../../render/painted';
 import { createCastlePlaceholder } from './castlePlaceholder';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
@@ -31,7 +32,7 @@ export class GrasslandScene implements GameScene {
         heightAt,
         WORLD.terrainSize,
         WORLD.terrainSegments,
-        new THREE.MeshLambertMaterial({ vertexColors: true }),
+        createPaintedMaterial({ vertexColors: true }),
       ),
     );
 

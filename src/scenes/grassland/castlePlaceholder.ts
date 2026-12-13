@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { addOutline } from '../../render/outline';
+import { createPaintedMaterial } from '../../render/painted';
 
 export interface PlaceholderCollider {
   center: THREE.Vector3;
@@ -54,7 +56,7 @@ export function createCastlePlaceholder(
   box(14, rampBase + landingH, topZ - 1.5, 2, landingH, 1.5);
 
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.9 });
+  const material = createPaintedMaterial({ color: 0x9a9a9a });
   for (const c of colliders) {
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(c.halfExtents.x * 2, c.halfExtents.y * 2, c.halfExtents.z * 2), material);
@@ -62,6 +64,7 @@ export function createCastlePlaceholder(
     mesh.rotation.set(c.tiltX ?? 0, c.rotationY ?? 0, 0, 'YXZ');
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    addOutline(mesh);
     group.add(mesh);
   }
   return { group, colliders };

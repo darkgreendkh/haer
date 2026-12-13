@@ -1,14 +1,18 @@
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import { Input } from './core/Input';
+import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
 import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
+import { PostFX } from './render/PostFX';
+import { STYLE_PRESETS, applyStyle } from './render/style';
 import { GrasslandScene } from './scenes/grassland/GrasslandScene';
 import { Hud } from './ui/Hud';
 
 async function main(): Promise<void> {
   await initPhysics();
+  applyStyle(STYLE_PRESETS[parseParams(window.location.search).style]);
 
   const canvas = document.getElementById('app') as HTMLCanvasElement;
   const engine = new Engine(canvas);
@@ -16,6 +20,8 @@ async function main(): Promise<void> {
   const hud = new Hud(document.body);
   const fader = new DomFader(document.body);
   const player = new PlayerController(engine.camera);
+  const postfx = new PostFX(engine.renderer, engine.camera);
+  engine.onResize((w, h) => postfx.setSize(w, h));
 
   const manager = new SceneManager({
     fader,
@@ -34,7 +40,8 @@ async function main(): Promise<void> {
     player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked);
     cur.physics.step(dt);
     cur.update(dt, elapsed);
-    engine.renderer.render(cur.scene, engine.camera);
+    postfx.setScene(cur.scene);
+    postfx.render();
   });
 
   hud.setLoading('加载中…');
