@@ -1,0 +1,108 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { PLAYER } from '../config';
+import type { SpawnPoint } from '../core/GameScene';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { applyLook, desiredHorizontalVelocity, integrateVertical, type MoveInput } from './movement';
+
+/** Distance from the capsule centre to the feet. */
+const CENTER_OFFSET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
+
+export class PlayerController {
+  private yawRad = 0;
+  private pitch = 0;
+  private vy = 0;
+  private grounded = false;
+  private readonly foot = new THREE.Vector3();
+  private spawn: SpawnPoint = { position: new THREE.Vector3(), yaw: 0 };
+
+  private physics: PhysicsWorld | null = null;
+  private body: RAPIER.RigidBody | null = null;
+  private collider: RAPIER.Collider | null = null;
+  private controller: RAPIER.KinematicCharacterController | null = null;
+
+  constructor(private readonly camera: THREE.PerspectiveCamera) {
+    camera.rotation.order = 'YXZ';
+  }
+
+  get position(): THREE.Vector3 { return this.foot; }
+  get yaw(): number { return this.yawRad; }
+
+  attach(physics: PhysicsWorld, spawn: SpawnPoint): void {
+    this.detach();
+    this.physics = physics;
+    this.spawn = { position: spawn.position.clone(), yaw: spawn.yaw };
+    const world = physics.world;
+    this.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+    this.collider = world.createCollider(
+      RAPIER.ColliderDesc.capsule(PLAYER.capsuleHalfHeight, PLAYER.capsuleRadius), this.body);
+    const c = world.createCharacterController(0.01);
+    c.enableAutostep(PLAYER.stepHeight, 0.2, true);
+    c.setMaxSlopeClimbAngle((PLAYER.maxSlopeDeg * Math.PI) / 180);
+    c.enableSnapToGround(0.3);
+    this.controller = c;
+    this.respawn();
+    this.pitch = 0;
+    this.syncCamera();
+  }
+
+  detach(): void {
+    // A disposed world has already freed its bodies and controllers.
+    if (this.physics && !this.physics.disposed) {
+      if (this.controller) this.physics.world.removeCharacterController(this.controller);
+      if (this.body) this.physics.world.removeRigidBody(this.body);
+    }
+    this.physics = null;
+    this.body = null;
+    this.collider = null;
+    this.controller = null;
+  }
+
+  /** Does not step the physics world; the main loop does that after this call. */
+  update(dt: number, input: MoveInput, look: { dx: number; dy: number }, enabled: boolean): void {
+    const { body, collider, controller } = this;
+    if (!body || !collider || !controller) return;
+
+    let hx = 0;
+    let hz = 0;
+    if (enabled) {
+      const l = applyLook(this.yawRad, this.pitch, look.dx, look.dy);
+      this.yawRad = l.yaw;
+      this.pitch = l.pitch;
+      const v = desiredHorizontalVelocity(input, this.yawRad);
+      hx = v.x;
+      hz = v.z;
+    }
+    this.vy = integrateVertical(this.vy, this.grounded, enabled && input.jump, dt);
+
+    const wantY = this.vy * dt;
+    controller.computeColliderMovement(collider, { x: hx * dt, y: wantY, z: hz * dt });
+    const m = controller.computedMovement();
+    this.grounded = controller.computedGrounded();
+    if (this.vy > 0 && m.y < wantY - 1e-4) this.vy = 0; // bumped a ceiling
+
+    this.foot.x += m.x;
+    this.foot.y += m.y;
+    this.foot.z += m.z;
+    body.setNextKinematicTranslation({ x: this.foot.x, y: this.foot.y + CENTER_OFFSET, z: this.foot.z });
+
+    if (this.foot.y < PLAYER.fallResetY) this.respawn();
+    this.syncCamera();
+  }
+
+  private respawn(): void {
+    const p = this.spawn.position;
+    this.foot.copy(p);
+    this.yawRad = this.spawn.yaw;
+    this.vy = 0;
+    this.grounded = false;
+    const c = { x: p.x, y: p.y + CENTER_OFFSET, z: p.z };
+    this.body?.setTranslation(c, true);
+    this.body?.setNextKinematicTranslation(c);
+  }
+
+  private syncCamera(): void {
+    this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight, this.foot.z);
+    this.camera.rotation.set(this.pitch, this.yawRad, 0, 'YXZ');
+  }
+}

@@ -1,15 +1,48 @@
-import * as THREE from 'three';
 import { Engine } from './core/Engine';
+import { DomFader } from './core/Fade';
+import { Input } from './core/Input';
+import { SceneManager } from './core/SceneManager';
+import { initPhysics } from './physics/PhysicsWorld';
+import { PlayerController } from './player/PlayerController';
+import { GrasslandScene } from './scenes/grassland/GrasslandScene';
+import { Hud } from './ui/Hud';
 
-const engine = new Engine(document.getElementById('app') as HTMLCanvasElement);
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9ec9e8);
-const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshNormalMaterial());
-scene.add(cube);
-engine.camera.position.set(0, 0.5, 3);
+async function main(): Promise<void> {
+  await initPhysics();
 
-engine.start((dt) => {
-  cube.rotation.x += dt;
-  cube.rotation.y += dt * 0.7;
-  engine.renderer.render(scene, engine.camera);
-});
+  const canvas = document.getElementById('app') as HTMLCanvasElement;
+  const engine = new Engine(canvas);
+  const input = new Input(canvas);
+  const hud = new Hud(document.body);
+  const fader = new DomFader(document.body);
+  const player = new PlayerController(engine.camera);
+
+  const manager = new SceneManager({
+    fader,
+    context: { renderer: engine.renderer, camera: engine.camera },
+    onEnter: (scene, spawn) => player.attach(scene.physics, spawn),
+  });
+  manager.register('grassland', () => new GrasslandScene());
+
+  hud.setPaused(true);
+  input.onLockChange((locked) => hud.setPaused(!locked));
+  window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
+
+  engine.start((dt, elapsed) => {
+    const cur = manager.current;
+    if (!cur) return;
+    player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked);
+    cur.physics.step(dt);
+    cur.update(dt, elapsed);
+    engine.renderer.render(cur.scene, engine.camera);
+  });
+
+  hud.setLoading('加载中…');
+  try {
+    await manager.goTo('grassland');
+  } finally {
+    hud.setLoading(null);
+  }
+}
+
+void main();

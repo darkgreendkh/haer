@@ -1,0 +1,59 @@
+import * as THREE from 'three';
+import { beforeAll, expect, test } from 'vitest';
+import { PhysicsWorld, initPhysics } from '../../src/physics/PhysicsWorld';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+test('initPhysics returns the same promise on repeated calls', () => {
+  expect(initPhysics()).toBe(initPhysics());
+});
+
+test('heightfield ray hits match input heights (index k = i * samples + j; i -> x, j -> z)', () => {
+  const samples = 33;
+  const size = 64;
+  const heights = new Float32Array(samples * samples);
+  for (let k = 0; k < heights.length; k++) heights[k] = 0.1 * (k % samples);
+  const pw = new PhysicsWorld();
+  pw.addHeightfield(heights, samples, size);
+  const cell = size / (samples - 1);
+  for (const [i, j] of [[0, 0], [32, 0], [0, 32], [32, 32], [5, 20], [20, 5], [16, 16], [31, 3]]) {
+    const x = -size / 2 + i * cell;
+    const z = -size / 2 + j * cell;
+    const y = pw.castRayDown(x, z, 50);
+    expect(y, `i=${i} j=${j}`).not.toBeNull();
+    expect(Math.abs((y as number) - heights[i * samples + j])).toBeLessThan(0.05);
+  }
+  pw.dispose();
+});
+
+test('heightfield x direction: heights[k] = 0.1 * floor(k / samples) rises with +x', () => {
+  const samples = 17;
+  const size = 32;
+  const heights = new Float32Array(samples * samples);
+  for (let k = 0; k < heights.length; k++) heights[k] = 0.1 * Math.floor(k / samples);
+  const pw = new PhysicsWorld();
+  pw.addHeightfield(heights, samples, size);
+  const cell = size / (samples - 1);
+  for (const [i, j] of [[0, 4], [16, 4], [3, 15], [12, 1]]) {
+    const y = pw.castRayDown(-size / 2 + i * cell, -size / 2 + j * cell, 50);
+    expect(Math.abs((y as number) - 0.1 * i), `i=${i} j=${j}`).toBeLessThan(0.05);
+  }
+  pw.dispose();
+});
+
+test('castRayDown misses outside geometry and hits a box top', () => {
+  const pw = new PhysicsWorld();
+  pw.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0.5, 1));
+  expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(0.5, 2);
+  expect(pw.castRayDown(5, 5, 10)).toBeNull();
+  pw.dispose();
+});
+
+test('dispose marks the world as disposed', () => {
+  const pw = new PhysicsWorld();
+  expect(pw.disposed).toBe(false);
+  pw.dispose();
+  expect(pw.disposed).toBe(true);
+});
