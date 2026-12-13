@@ -1,0 +1,87 @@
+import type { MoveInput } from '../player/movement';
+
+export class Input {
+  private readonly keys = new Set<string>();
+  private dx = 0;
+  private dy = 0;
+  private lockCallbacks: Array<(locked: boolean) => void> = [];
+
+  constructor(
+    private readonly lockTarget: HTMLElement,
+    private readonly win: Window = window,
+  ) {
+    win.addEventListener('keydown', this.onKeyDown);
+    win.addEventListener('keyup', this.onKeyUp);
+    win.addEventListener('blur', this.clearKeys);
+    win.addEventListener('mousemove', this.onMouseMove);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    document.addEventListener('pointerlockchange', this.onLockChanged);
+  }
+
+  get locked(): boolean {
+    return document.pointerLockElement === this.lockTarget;
+  }
+
+  requestLock(): void {
+    this.lockTarget.requestPointerLock?.();
+  }
+
+  moveInput(): MoveInput {
+    const k = this.keys;
+    return {
+      forward: (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0),
+      right: (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0),
+      run: k.has('ShiftLeft') || k.has('ShiftRight'),
+      jump: k.has('Space'),
+    };
+  }
+
+  consumeMouseDelta(): { dx: number; dy: number } {
+    const d = { dx: this.dx, dy: this.dy };
+    this.dx = 0;
+    this.dy = 0;
+    return d;
+  }
+
+  onLockChange(cb: (locked: boolean) => void): void {
+    this.lockCallbacks.push(cb);
+  }
+
+  dispose(): void {
+    this.win.removeEventListener('keydown', this.onKeyDown);
+    this.win.removeEventListener('keyup', this.onKeyUp);
+    this.win.removeEventListener('blur', this.clearKeys);
+    this.win.removeEventListener('mousemove', this.onMouseMove);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    document.removeEventListener('pointerlockchange', this.onLockChanged);
+    this.lockCallbacks = [];
+    this.keys.clear();
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    this.keys.add(e.code);
+  };
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+  private readonly clearKeys = (): void => {
+    this.keys.clear();
+  };
+  private readonly onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') this.keys.clear();
+  };
+  private readonly onMouseMove = (e: MouseEvent): void => {
+    if (!this.locked) return;
+    this.dx += e.movementX;
+    this.dy += e.movementY;
+  };
+  private readonly onLockChanged = (): void => {
+    const locked = this.locked;
+    if (!locked) {
+      this.keys.clear();
+      this.dx = 0;
+      this.dy = 0;
+    }
+    for (const cb of this.lockCallbacks) cb(locked);
+  };
+}

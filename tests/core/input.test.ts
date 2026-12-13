@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { Input } from '../../src/core/Input';
+
+let target: HTMLElement;
+let input: Input;
+
+function setLockElement(el: Element | null): void {
+  Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => el });
+  document.dispatchEvent(new Event('pointerlockchange'));
+}
+function key(type: 'keydown' | 'keyup', code: string): void {
+  window.dispatchEvent(new KeyboardEvent(type, { code }));
+}
+function move(movementX: number, movementY = 0): void {
+  window.dispatchEvent(new MouseEvent('mousemove', { movementX, movementY } as MouseEventInit));
+}
+
+beforeEach(() => {
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  input = new Input(target);
+});
+afterEach(() => {
+  input.dispose();
+  setLockElement(null);
+  target.remove();
+});
+
+test('clears held keys on window blur', () => {
+  key('keydown', 'KeyW');
+  expect(input.moveInput().forward).toBe(1);
+  window.dispatchEvent(new Event('blur'));
+  expect(input.moveInput().forward).toBe(0);
+});
+
+test('clears held keys when document becomes hidden', () => {
+  key('keydown', 'KeyD');
+  expect(input.moveInput().right).toBe(1);
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  expect(input.moveInput().right).toBe(0);
+});
+
+test('maps keys to move input', () => {
+  key('keydown', 'KeyS');
+  key('keydown', 'KeyA');
+  key('keydown', 'ShiftRight');
+  key('keydown', 'Space');
+  expect(input.moveInput()).toEqual({ forward: -1, right: -1, run: true, jump: true });
+  key('keyup', 'Space');
+  expect(input.moveInput().jump).toBe(false);
+});
+
+test('ignores mouse delta when unlocked', () => {
+  move(50);
+  expect(input.consumeMouseDelta()).toEqual({ dx: 0, dy: 0 });
+});
+
+test('accumulates and clears mouse delta when locked', () => {
+  setLockElement(target);
+  expect(input.locked).toBe(true);
+  move(10, 2);
+  move(20, 3);
+  expect(input.consumeMouseDelta()).toEqual({ dx: 30, dy: 5 });
+  expect(input.consumeMouseDelta()).toEqual({ dx: 0, dy: 0 });
+});
+
+test('onLockChange fires with lock state', () => {
+  const seen: boolean[] = [];
+  input.onLockChange((l) => seen.push(l));
+  setLockElement(target);
+  setLockElement(null);
+  expect(seen).toEqual([true, false]);
+});
