@@ -24,6 +24,8 @@ beforeEach(() => {
 afterEach(() => {
   input.dispose();
   setLockElement(null);
+  Reflect.deleteProperty(document, 'pointerLockElement');
+  Reflect.deleteProperty(document, 'visibilityState');
   target.remove();
 });
 
@@ -61,6 +63,7 @@ test('ignores mouse delta when unlocked', () => {
 test('accumulates and clears mouse delta when locked', () => {
   setLockElement(target);
   expect(input.locked).toBe(true);
+  move(999, 999); // first event after lock is dropped
   move(10, 2);
   move(20, 3);
   expect(input.consumeMouseDelta()).toEqual({ dx: 30, dy: 5 });
@@ -73,4 +76,32 @@ test('onLockChange fires with lock state', () => {
   setLockElement(target);
   setLockElement(null);
   expect(seen).toEqual([true, false]);
+});
+
+test('first mousemove after lock is ignored, second counts', () => {
+  setLockElement(target);
+  move(40, 40);
+  expect(input.consumeMouseDelta()).toEqual({ dx: 0, dy: 0 });
+  move(7, 3);
+  expect(input.consumeMouseDelta()).toEqual({ dx: 7, dy: 3 });
+});
+
+test('single event larger than 200 is ignored', () => {
+  setLockElement(target);
+  move(1, 1);
+  move(500, 0);
+  move(0, -500);
+  move(5, 5);
+  expect(input.consumeMouseDelta()).toEqual({ dx: 5, dy: 5 });
+});
+
+test('losing lock clears held keys and pending mouse delta', () => {
+  setLockElement(target);
+  move(1, 1);
+  key('keydown', 'KeyW');
+  move(10, 10);
+  expect(input.moveInput().forward).toBe(1);
+  setLockElement(null);
+  expect(input.moveInput().forward).toBe(0);
+  expect(input.consumeMouseDelta()).toEqual({ dx: 0, dy: 0 });
 });

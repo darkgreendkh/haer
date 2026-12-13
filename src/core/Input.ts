@@ -1,9 +1,12 @@
 import type { MoveInput } from '../player/movement';
 
+const MAX_MOUSE_DELTA = 200;
+
 export class Input {
   private readonly keys = new Set<string>();
   private dx = 0;
   private dy = 0;
+  private skipNextMove = false;
   private lockCallbacks: Array<(locked: boolean) => void> = [];
 
   constructor(
@@ -72,16 +75,21 @@ export class Input {
   };
   private readonly onMouseMove = (e: MouseEvent): void => {
     if (!this.locked) return;
+    // Some Chromium builds emit one spurious large delta right after lock is acquired.
+    if (this.skipNextMove) {
+      this.skipNextMove = false;
+      return;
+    }
+    if (Math.abs(e.movementX) > MAX_MOUSE_DELTA || Math.abs(e.movementY) > MAX_MOUSE_DELTA) return;
     this.dx += e.movementX;
     this.dy += e.movementY;
   };
   private readonly onLockChanged = (): void => {
     const locked = this.locked;
-    if (!locked) {
-      this.keys.clear();
-      this.dx = 0;
-      this.dy = 0;
-    }
+    this.dx = 0;
+    this.dy = 0;
+    this.skipNextMove = locked;
+    if (!locked) this.keys.clear();
     for (const cb of this.lockCallbacks) cb(locked);
   };
 }
