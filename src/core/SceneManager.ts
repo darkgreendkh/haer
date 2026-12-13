@@ -1,6 +1,8 @@
 import { FADE_MS } from '../config';
 import type { GameScene, SceneContext, SceneFactory, SpawnPoint } from './GameScene';
 
+export const LOAD_FAILED_TEXT = '场景加载失败，请刷新页面重试';
+
 export interface Fader {
   out(ms: number): Promise<void>;
   in(ms: number): Promise<void>;
@@ -53,7 +55,7 @@ export class SceneManager {
         if (this._current === next) this._current = null;
         try { next.dispose(); } catch { /* keep the original error */ }
       }
-      this.deps.fader.showMessage('场景加载失败，请刷新页面重试');
+      this.deps.fader.showMessage(LOAD_FAILED_TEXT);
       throw err;
     } finally {
       this._busy = false;

@@ -1,3 +1,5 @@
+import { LOAD_FAILED_TEXT } from '../core/SceneManager';
+
 export const LOADING_TEXT = '正在展开草原…';
 const PAUSE_TEXT = '点击继续 · WASD 移动 · Shift 奔跑 · 空格 跳跃 · Esc 暂停';
 
@@ -31,12 +33,17 @@ export class Hud {
   }
 }
 
-/** Shows the loading overlay while `task` runs; always hides it afterwards (errors propagate). */
-export async function loadWithOverlay<T>(hud: Hud, task: () => Promise<T>): Promise<T> {
+/**
+ * Runs the whole boot behind the loading overlay. On success the overlay hides; on failure it
+ * stays visible with the failure text and the cause is logged (never rethrown).
+ */
+export async function bootWithOverlay(hud: Hud, boot: () => Promise<void>): Promise<void> {
   hud.setLoading(LOADING_TEXT);
   try {
-    return await task();
-  } finally {
+    await boot();
     hud.setLoading(null);
+  } catch (err) {
+    console.error(err);
+    hud.setLoading(LOAD_FAILED_TEXT);
   }
 }

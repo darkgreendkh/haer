@@ -9,10 +9,10 @@ import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
 import { GrasslandScene, heightAt } from './scenes/grassland/GrasslandScene';
 import { DebugPanel } from './ui/DebugPanel';
-import { Hud, loadWithOverlay } from './ui/Hud';
+import { Hud, bootWithOverlay } from './ui/Hud';
 import { stillCameraPose } from './ui/still';
 
-async function main(): Promise<void> {
+async function boot(hud: Hud): Promise<void> {
   await initPhysics();
   const params = parseParams(window.location.search);
   applyStyle(STYLE_PRESETS[params.style]);
@@ -20,7 +20,6 @@ async function main(): Promise<void> {
   const canvas = document.getElementById('app') as HTMLCanvasElement;
   const engine = new Engine(canvas);
   const input = new Input(canvas);
-  const hud = new Hud(document.body);
   const fader = new DomFader(document.body);
   const player = new PlayerController(engine.camera);
   const postfx = new PostFX(engine.renderer, engine.camera);
@@ -66,7 +65,8 @@ async function main(): Promise<void> {
     if (debug) debug.frame(dt, engine.renderer.info.render.calls, engine.renderer.info.render.triangles);
   });
 
-  await loadWithOverlay(hud, () => manager.goTo('grassland'));
+  await manager.goTo('grassland');
 }
 
-void main();
+const hud = new Hud(document.body);
+void bootWithOverlay(hud, () => boot(hud));
