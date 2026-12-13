@@ -34,3 +34,5 @@ export const LIGHTING = {
   shadowNear: 1,
   shadowFar: 250,
 };
+/** Wildflowers: stem height and head radius ranges in metres (grass is 0.5-0.9 m, so heads clear it). */
+export const FLOWERS = { stemMin: 0.75, stemMax: 1.05, headMin: 0.12, headMax: 0.18, patches: 40, perPatchMin: 80, perPatchMax: 150 };

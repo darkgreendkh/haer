@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { WORLD } from '../../src/config';
 import { createProps, scatterPoints } from '../../src/scenes/grassland/props';
@@ -60,5 +61,28 @@ describe('createProps', () => {
     expect(inst[0].count).toBe(inst[1].count);
     expect(inst[0].count).toBeGreaterThanOrEqual(40 * 80);
     expect(inst[0].count).toBeLessThanOrEqual(40 * 150);
+  });
+
+  test('flower heads clear the grass: min top >= 0.6 m, median >= 0.85 m above terrain', () => {
+    const { group } = createProps(heightAt, WORLD.seed);
+    const inst: THREE.InstancedMesh[] = [];
+    group.traverse((o) => { if ((o as THREE.InstancedMesh).isInstancedMesh) inst.push(o as THREE.InstancedMesh); });
+    const heads = inst.find((m) => m.geometry.getAttribute('aHeadK'))!;
+    const k = heads.geometry.getAttribute('aHeadK');
+    heads.geometry.computeBoundingBox();
+    const topUnit = heads.geometry.boundingBox!.max.y; // unit-frame head top (stem top is y = 1)
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const tops: number[] = [];
+    for (let i = 0; i < heads.count; i++) {
+      heads.getMatrixAt(i, m);
+      pos.setFromMatrixPosition(m);
+      const h = new THREE.Vector3().setFromMatrixColumn(m, 1).length();
+      const top = pos.y + h + (topUnit - 1) * k.getX(i) * h;
+      tops.push(top - heightAt(pos.x, pos.z));
+    }
+    tops.sort((a, b) => a - b);
+    expect(tops[0]).toBeGreaterThanOrEqual(0.6);
+    expect(tops[Math.floor(tops.length / 2)]).toBeGreaterThanOrEqual(0.85);
   });
 });

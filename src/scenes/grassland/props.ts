@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { WORLD } from '../../config';
+import { FLOWERS, WORLD } from '../../config';
 import { mulberry32 } from '../../core/random';
 import { createPaintedMaterial } from '../../render/painted';
 import { addOutline } from '../../render/outline';
@@ -225,7 +225,7 @@ export function createProps(heightAt: HeightFn, seed: number): Props {
 
   const patches = scatterPoints(
     seed + 3,
-    40,
+    FLOWERS.patches,
     radius,
     FLOWER_PATCH_MIN_DIST,
     (x, z) => excluded(x, z, FLOWER_EXTRA_CLEARANCE),
