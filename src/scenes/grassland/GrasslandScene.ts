@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RENDER, WORLD } from '../../config';
+import { LIGHTING, RENDER, WORLD } from '../../config';
 import type { GameScene, SceneContext, SpawnPoint } from '../../core/GameScene';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createPaintedMaterial } from '../../render/painted';
@@ -18,11 +18,14 @@ export class GrasslandScene implements GameScene {
     this.scene.background = new THREE.Color(0x9ec9e8);
     this.scene.fog = new THREE.Fog(0x9ec9e8, RENDER.fogNear, RENDER.fogFar);
 
-    this.scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a6a35, 0.9));
-    const sun = new THREE.DirectionalLight(0xfff1d0, 2.2);
-    sun.position.set(50, 80, -10);
+    this.scene.add(new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity));
+    const sun = new THREE.DirectionalLight(LIGHTING.sunColor, LIGHTING.sunIntensity);
     sun.target.position.set(0, 0, -30);
+    sun.position.copy(sun.target.position)
+      .addScaledVector(new THREE.Vector3(...LIGHTING.sunDirection).normalize(), LIGHTING.sunDistance);
     sun.castShadow = true;
+    sun.shadow.intensity = LIGHTING.shadowIntensity;
+    sun.shadow.normalBias = LIGHTING.shadowNormalBias;
     sun.shadow.mapSize.set(RENDER.shadowMapSize, RENDER.shadowMapSize);
     Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 250 });
     this.scene.add(sun, sun.target);

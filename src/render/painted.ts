@@ -36,6 +36,10 @@ export function createPaintedMaterial(opts: {
     map: opts.map ?? null,
     gradientMap: getRampTexture(),
   });
+  // Cast from front faces: faces turned away from the sun then sit behind the lit side in the shadow map
+  // and are consistently shadowed (default back-face casting makes them self-compare and speckle, which
+  // the toon ramp would show because it still lights N.L < 0). Lit-face acne is handled by normalBias.
+  mat.shadowSide = THREE.FrontSide;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uPaper = styleUniforms.uPaper;
     shader.uniforms.uPaperStrength = styleUniforms.uPaperStrength;

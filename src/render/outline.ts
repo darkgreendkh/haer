@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { currentStyle, styleUniforms } from './style';
 
+/** 0.4 gives a 0.004-0.008 rad shell (about 3.5-7 px at 1080p, FOV 70) for the preset widths; 0.05 was sub-pixel. */
+const OUTLINE_DISTANCE_FACTOR = 0.4;
+
 const VERT = /* glsl */ `
 #include <common>
 #include <fog_pars_vertex>
@@ -10,7 +13,7 @@ void main() {
   vec4 worldPos = modelMatrix * vec4( position, 1.0 );
   vec3 worldNormal = normalize( mat3( modelMatrix ) * normal );
   // Scale by camera distance so the shell keeps a roughly constant on-screen width.
-  worldPos.xyz += worldNormal * uOutlineWidth * distance( worldPos.xyz, cameraPosition ) * 0.05;
+  worldPos.xyz += worldNormal * uOutlineWidth * distance( worldPos.xyz, cameraPosition ) * ${OUTLINE_DISTANCE_FACTOR.toFixed(3)};
   vec4 mvPosition = viewMatrix * worldPos;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -37,7 +40,9 @@ const FALLBACK = new THREE.Color(0x808080);
  */
 export function addOutline(mesh: THREE.Mesh, darkenFrom?: THREE.Color): THREE.Mesh {
   const matColor = (mesh.material as THREE.Material & { color?: THREE.Color }).color;
-  const color = (darkenFrom ?? matColor ?? FALLBACK).clone().multiplyScalar(currentStyle().outlineDarken);
+  // Darken in sRGB so outlineDarken is perceptual; scaling the linear value would look far lighter.
+  const color = (darkenFrom ?? matColor ?? FALLBACK).clone()
+    .convertLinearToSRGB().multiplyScalar(currentStyle().outlineDarken).convertSRGBToLinear();
 
   // Weld split vertices so hard-edged geometry (boxes) gets averaged normals and the shell has no gaps.
   const src = mesh.geometry.clone();

@@ -56,6 +56,9 @@ export class PostFX {
       type: THREE.HalfFloatType, samples: MSAA_SAMPLES,
     });
     this.composer = new EffectComposer(renderer, target);
+    // A supplied target makes the composer treat its (already pr-scaled) size as CSS size, so addPass
+    // would size passes at CSS x pr^2. Reset to CSS size before adding passes.
+    this.composer.setSize(size.x, size.y);
     this.renderPass = new RenderPass(new THREE.Scene(), camera);
     this.bloom = new UnrealBloomPass(size, currentStyle().bloomStrength, BLOOM_RADIUS, BLOOM_THRESHOLD);
     this.grade = new ShaderPass(GradeShader);
