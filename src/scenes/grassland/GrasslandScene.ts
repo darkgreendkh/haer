@@ -3,10 +3,11 @@ import { RENDER, WORLD } from '../../config';
 import type { GameScene, SceneContext, SpawnPoint } from '../../core/GameScene';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createCastlePlaceholder } from './castlePlaceholder';
+import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
-const heightAt = (_x: number, _z: number): number => 0;
+const heightAt = createHeightFn(WORLD.seed);
 
-/** Milestone-1 prototype: flat ground, grey-box castle, boundary wall. */
+/** Milestone-1 prototype: procedural terrain, grey-box castle, boundary wall. */
 export class GrasslandScene implements GameScene {
   readonly id = 'grassland';
   readonly scene = new THREE.Scene();
@@ -25,17 +26,18 @@ export class GrasslandScene implements GameScene {
     Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 250 });
     this.scene.add(sun, sun.target);
 
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD.terrainSize, WORLD.terrainSize),
-      new THREE.MeshStandardMaterial({ color: 0x5f8f3f, roughness: 1 }),
+    this.scene.add(
+      buildTerrainMesh(
+        heightAt,
+        WORLD.terrainSize,
+        WORLD.terrainSegments,
+        new THREE.MeshLambertMaterial({ vertexColors: true }),
+      ),
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
 
     this.physics = new PhysicsWorld();
-    // Flat ground: a big box whose top face is y = 0.
-    this.physics.addBox({ x: 0, y: -1, z: 0 }, { x: WORLD.terrainSize / 2, y: 1, z: WORLD.terrainSize / 2 });
+    const samples = WORLD.terrainSegments + 1;
+    this.physics.addHeightfield(sampleHeightGrid(heightAt, WORLD.terrainSize, samples), samples, WORLD.terrainSize);
     this.physics.addBoundaryWall(WORLD.wallRadius, 30);
 
     const castle = createCastlePlaceholder(heightAt);
