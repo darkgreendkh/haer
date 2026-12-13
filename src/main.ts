@@ -39,6 +39,7 @@ async function main(): Promise<void> {
     if (!cur) return;
     player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked);
     cur.physics.step(dt);
+    cur.playerPosition?.copy(player.position);
     cur.update(dt, elapsed);
     postfx.setScene(cur.scene);
     postfx.render();

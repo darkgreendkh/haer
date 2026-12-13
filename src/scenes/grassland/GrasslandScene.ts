@@ -5,6 +5,7 @@ import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createPaintedMaterial } from '../../render/painted';
 import { createCastlePlaceholder } from './castlePlaceholder';
 import { createClouds } from './clouds';
+import { createGrassField } from './grass';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
@@ -27,13 +28,16 @@ export function createSunLight(): THREE.DirectionalLight {
   return sun;
 }
 
-/** Milestone-1 prototype: watercolour sky and clouds, procedural terrain, grey-box castle, boundary wall. */
+/** Milestone-1 prototype: watercolour sky and clouds, procedural terrain, wind-blown grass, grey-box castle, boundary wall. */
 export class GrasslandScene implements GameScene {
   readonly id = 'grassland';
   readonly scene = new THREE.Scene();
   physics!: PhysicsWorld;
+  /** Player feet position; main.ts copies it in before each update(). */
+  readonly playerPosition = new THREE.Vector3();
   private sky?: ReturnType<typeof createSky>;
   private clouds?: ReturnType<typeof createClouds>;
+  private grass?: ReturnType<typeof createGrassField>;
 
   async load(_ctx: SceneContext): Promise<void> {
     // The sky dome covers the background; the clear colour is only a fallback and matches the fog.
@@ -61,6 +65,10 @@ export class GrasslandScene implements GameScene {
     this.physics.addHeightfield(sampleHeightGrid(heightAt, WORLD.terrainSize, samples), samples, WORLD.terrainSize);
     this.physics.addBoundaryWall(WORLD.wallRadius, 30);
 
+    this.grass = createGrassField({ heightAt, seed: WORLD.seed });
+    this.scene.add(this.grass.object);
+    this.playerPosition.copy(this.getSpawn().position);
+
     const castle = createCastlePlaceholder(heightAt);
     this.scene.add(castle.group);
     for (const c of castle.colliders) {
@@ -75,9 +83,12 @@ export class GrasslandScene implements GameScene {
   update(dt: number, elapsed: number): void {
     this.sky?.update(elapsed);
     this.clouds?.update(dt);
+    this.grass?.update(elapsed, this.playerPosition);
   }
 
   dispose(): void {
+    // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
+    this.grass?.dispose();
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();

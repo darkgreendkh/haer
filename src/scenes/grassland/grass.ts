@@ -1,0 +1,292 @@
+import * as THREE from 'three';
+import { GRASS } from '../../config';
+import { hash2, mulberry32 } from '../../core/random';
+import { createPaintedMaterial } from '../../render/painted';
+import type { HeightFn } from './terrain';
+
+const BLADES_PER_CHUNK = GRASS.bladesPerM2 * GRASS.chunkSize * GRASS.chunkSize;
+/** Blades shrink to nothing over the outer 20% of nearRadius. */
+const FADE_START = GRASS.nearRadius * 0.8;
+/**
+ * Chunks are reassigned only when the player crosses a chunk border, so the loaded set must cover the
+ * fade radius from anywhere in the player's chunk (half a diagonal) for blades anywhere in a chunk
+ * (another half diagonal). Blades past nearRadius are scaled to zero in the shader.
+ */
+const LOAD_RADIUS = GRASS.nearRadius + GRASS.chunkSize * Math.SQRT2;
+const MIN_HEIGHT = 0.5;
+const MAX_HEIGHT = 0.9;
+/** Bases sink slightly so blades on slopes never float. */
+const BASE_SINK = 0.03;
+/** Same family as the terrain vertex colours (0x4f8a35 grass, 0x9aa84a dry), so distant ground reads as grass. */
+const ROOT_COLOR = 0x2f5e24;
+const TIP_COLOR = 0xa3c45a;
+/** Wind blows toward +X with a slight +Z drift; gusts roll along +X. */
+const WIND_DIR = new THREE.Vector2(1, 0.3).normalize();
+const GUST_SPEED = 6;
+const GUST_SCALE = 1 / 22;
+
+/** Keys "i,j" of chunks (cells [i*size, (i+1)*size) x [j*size, (j+1)*size)) whose centre is within radius of (px, pz). */
+export function chunksInRadius(px: number, pz: number, radius: number, chunkSize: number): string[] {
+  const keys: string[] = [];
+  const i0 = Math.floor((px - radius) / chunkSize);
+  const i1 = Math.floor((px + radius) / chunkSize);
+  const j0 = Math.floor((pz - radius) / chunkSize);
+  const j1 = Math.floor((pz + radius) / chunkSize);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      if (Math.hypot((i + 0.5) * chunkSize - px, (j + 0.5) * chunkSize - pz) <= radius) keys.push(`${i},${j}`);
+    }
+  }
+  return keys;
+}
+
+export interface BladeTransforms {
+  /** count column-major 4x4 matrices: yaw about +Y, width scale on X/Z, height scale on Y, base on the terrain. */
+  matrices: Float32Array;
+  /** count RGB tints near 1 (brightness and a yellow/blue hue nudge). */
+  colors: Float32Array;
+  minY: number;
+  maxY: number;
+}
+
+/** Deterministic blade placement for chunk (i, j): seeded by hash2(i, j, seed), so a chunk never changes. */
+export function bladeTransformsForChunk(
+  i: number,
+  j: number,
+  seed: number,
+  count: number,
+  heightAt: HeightFn,
+  out?: { matrices: Float32Array; colors: Float32Array },
+): BladeTransforms {
+  const matrices = out?.matrices ?? new Float32Array(count * 16);
+  const colors = out?.colors ?? new Float32Array(count * 3);
+  const rng = mulberry32(hash2(i, j, seed));
+  const size = GRASS.chunkSize;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let n = 0; n < count; n++) {
+    const x = (i + rng()) * size;
+    const z = (j + rng()) * size;
+    const y = heightAt(x, z) - BASE_SINK;
+    const h = MIN_HEIGHT + (MAX_HEIGHT - MIN_HEIGHT) * rng();
+    const w = 0.8 + 0.4 * rng();
+    const yaw = rng() * Math.PI * 2;
+    const c = Math.cos(yaw) * w;
+    const s = Math.sin(yaw) * w;
+    const m = n * 16;
+    matrices[m] = c; matrices[m + 1] = 0; matrices[m + 2] = -s; matrices[m + 3] = 0;
+    matrices[m + 4] = 0; matrices[m + 5] = h; matrices[m + 6] = 0; matrices[m + 7] = 0;
+    matrices[m + 8] = s; matrices[m + 9] = 0; matrices[m + 10] = c; matrices[m + 11] = 0;
+    matrices[m + 12] = x; matrices[m + 13] = y; matrices[m + 14] = z; matrices[m + 15] = 1;
+    const v = 0.85 + 0.3 * rng();
+    const hue = (rng() - 0.5) * 0.3;
+    colors[n * 3] = v * (1 + hue);
+    colors[n * 3 + 1] = v;
+    colors[n * 3 + 2] = v * (1 - hue);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { matrices, colors, minY, maxY };
+}
+
+/**
+ * Seven-vertex tapered strip, 1 unit tall (position.y doubles as the 0-1 blade parameter), leaning
+ * slightly forward. Normals point straight up so blades shade like the ground they grow from.
+ */
+function createBladeGeometry(): THREE.BufferGeometry {
+  const rows = [
+    [0, 0.035],
+    [0.3, 0.03],
+    [0.62, 0.02],
+  ];
+  const pos: number[] = [];
+  for (const [y, hw] of rows) pos.push(-hw, y, 0.1 * y * y, hw, y, 0.1 * y * y);
+  pos.push(0, 1, 0.1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 7 }, () => [0, 1, 0]).flat(), 3));
+  geo.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 6]);
+  return geo;
+}
+
+const VERT_PARS = /* glsl */ `
+#include <common>
+uniform float uTime;
+uniform vec2 uPlayer;
+uniform float uFadeStart;
+uniform float uFadeEnd;
+uniform vec2 uWindDir;
+uniform float uGustSpeed;
+uniform float uGustScale;
+varying float vBladeT;
+float grassHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float grassNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( grassHash( i ), grassHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+              mix( grassHash( i + vec2( 0.0, 1.0 ) ), grassHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+`;
+
+// Wind is computed in world space from the blade base and mapped back into instance space, so the
+// later instancing, shadow-coordinate and fog chunks all see the same bent blade.
+const VERT_BEGIN = /* glsl */ `
+vec3 transformed = vec3( position );
+vBladeT = position.y;
+#ifdef USE_INSTANCING
+{
+  vec3 base = instanceMatrix[ 3 ].xyz;
+  mat3 im = mat3( instanceMatrix );
+  float bladeH = length( im[ 1 ] );
+  float sway = 0.6 * sin( uTime * 1.8 + base.x * 0.35 + base.z * 0.2 )
+             + 0.4 * sin( uTime * 3.1 + base.x * 0.13 - base.z * 0.47 );
+  vec2 gp = ( base.xz - vec2( uTime * uGustSpeed, 0.0 ) ) * uGustScale;
+  float gust = smoothstep( 0.35, 0.8, 0.65 * grassNoise( gp ) + 0.35 * grassNoise( gp * 2.3 + 5.0 ) );
+  // Tip offset per metre of blade; the bend grows with the square of the height along the blade.
+  float bend = 0.1 + 0.1 * sway + 0.45 * gust;
+  vec2 d = uWindDir * bend * bladeH * position.y * position.y;
+  // Drop the tip as it leans so the blade keeps roughly its length.
+  vec3 windW = vec3( d.x, -0.5 * dot( d, d ) / max( bladeH, 1e-3 ), d.y );
+  transformed += inverse( im ) * windW;
+  transformed *= 1.0 - smoothstep( uFadeStart, uFadeEnd, distance( base.xz, uPlayer ) );
+}
+#endif
+`;
+
+const FRAG_PARS = /* glsl */ `
+#include <common>
+uniform vec3 uRootColor;
+uniform vec3 uTipColor;
+varying float vBladeT;
+`;
+
+const FRAG_COLOR = /* glsl */ `
+#include <color_fragment>
+diffuseColor.rgb *= mix( uRootColor, uTipColor, vBladeT );
+`;
+
+// Double-sided blades keep their up-facing normal on both faces instead of flipping it.
+const FRAG_NORMAL = /* glsl */ `
+#include <normal_fragment_begin>
+normal = normalize( vNormal );
+nonPerturbedNormal = normal;
+`;
+
+/**
+ * Painted (toon ramp, shadow tint, paper grain, fog, shadow receiving) material with a wind vertex
+ * patch and a root-to-tip colour gradient.
+ */
+function createGrassMaterial(uniforms: Record<string, THREE.IUniform>): THREE.MeshToonMaterial {
+  const mat = createPaintedMaterial({ side: THREE.DoubleSide });
+  const painted = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    painted.call(mat, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', VERT_PARS)
+      .replace('#include <begin_vertex>', VERT_BEGIN);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', FRAG_PARS)
+      .replace('#include <color_fragment>', FRAG_COLOR)
+      .replace('#include <normal_fragment_begin>', FRAG_NORMAL);
+  };
+  mat.customProgramCacheKey = () => 'painted-grass';
+  return mat;
+}
+
+/**
+ * Chunked instanced grass around the player: one pooled InstancedMesh per chunk sharing one geometry
+ * and material. Chunks are reassigned only when the player's chunk changes; wind runs on the GPU.
+ */
+export function createGrassField(opts: { heightAt: HeightFn; seed: number }): {
+  object: THREE.Object3D;
+  update(elapsed: number, playerPos: THREE.Vector3): void;
+  dispose(): void;
+} {
+  const uniforms = {
+    uTime: { value: 0 },
+    uPlayer: { value: new THREE.Vector2() },
+    uFadeStart: { value: FADE_START },
+    uFadeEnd: { value: GRASS.nearRadius },
+    uWindDir: { value: WIND_DIR },
+    uGustSpeed: { value: GUST_SPEED },
+    uGustScale: { value: GUST_SCALE },
+    uRootColor: { value: new THREE.Color(ROOT_COLOR) },
+    uTipColor: { value: new THREE.Color(TIP_COLOR) },
+  };
+  const geometry = createBladeGeometry();
+  const material = createGrassMaterial(uniforms);
+  const group = new THREE.Group();
+  group.name = 'grass';
+  const active = new Map<string, THREE.InstancedMesh>();
+  const pool: THREE.InstancedMesh[] = [];
+  let lastI = NaN;
+  let lastJ = NaN;
+
+  function createChunkMesh(): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, BLADES_PER_CHUNK);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(BLADES_PER_CHUNK * 3), 3);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.boundingSphere = new THREE.Sphere();
+    return mesh;
+  }
+
+  function assign(mesh: THREE.InstancedMesh, key: string): void {
+    const [i, j] = key.split(',').map(Number);
+    const colors = mesh.instanceColor as THREE.InstancedBufferAttribute;
+    const { minY, maxY } = bladeTransformsForChunk(i, j, opts.seed, BLADES_PER_CHUNK, opts.heightAt, {
+      matrices: mesh.instanceMatrix.array as Float32Array,
+      colors: colors.array as Float32Array,
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    colors.needsUpdate = true;
+    // Bounds for frustum culling, padded for blade height and wind lean.
+    const half = GRASS.chunkSize / 2;
+    (mesh.boundingSphere as THREE.Sphere).set(
+      new THREE.Vector3((i + 0.5) * GRASS.chunkSize, (minY + maxY) / 2, (j + 0.5) * GRASS.chunkSize),
+      Math.hypot(half * Math.SQRT2 + MAX_HEIGHT, (maxY - minY) / 2 + MAX_HEIGHT),
+    );
+  }
+
+  return {
+    object: group,
+    update(elapsed, playerPos) {
+      uniforms.uTime.value = elapsed;
+      uniforms.uPlayer.value.set(playerPos.x, playerPos.z);
+      const ci = Math.floor(playerPos.x / GRASS.chunkSize);
+      const cj = Math.floor(playerPos.z / GRASS.chunkSize);
+      if (ci === lastI && cj === lastJ) return;
+      lastI = ci;
+      lastJ = cj;
+      const wanted = new Set(
+        chunksInRadius((ci + 0.5) * GRASS.chunkSize, (cj + 0.5) * GRASS.chunkSize, LOAD_RADIUS, GRASS.chunkSize),
+      );
+      // Release first so the pool can serve the chunks coming into range.
+      for (const [key, mesh] of active) {
+        if (wanted.has(key)) continue;
+        group.remove(mesh);
+        pool.push(mesh);
+        active.delete(key);
+      }
+      for (const key of wanted) {
+        if (active.has(key)) continue;
+        const mesh = pool.pop() ?? createChunkMesh();
+        assign(mesh, key);
+        group.add(mesh);
+        active.set(key, mesh);
+      }
+    },
+    dispose() {
+      for (const mesh of [...active.values(), ...pool]) {
+        group.remove(mesh);
+        mesh.dispose();
+      }
+      active.clear();
+      pool.length = 0;
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}

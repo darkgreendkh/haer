@@ -9,6 +9,8 @@ export interface GameScene {
   readonly scene: THREE.Scene;
   /** Created inside load(). */
   readonly physics: PhysicsWorld;
+  /** Scenes that react to the player expose this; the main loop copies the player's feet position in before update(). */
+  readonly playerPosition?: THREE.Vector3;
   load(ctx: SceneContext): Promise<void>;
   /** Unknown ids fall back to 'default'. */
   getSpawn(spawnId?: string): SpawnPoint;
