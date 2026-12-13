@@ -30,21 +30,29 @@ export class SceneManager {
     const factory = this.factories.get(id);
     if (!factory) throw new Error(`Unknown scene: ${id}`);
     this._busy = true;
+    let next: GameScene | null = null;
     try {
       const { fader, context, onEnter } = this.deps;
       await fader.out(FADE_MS);
       if (this._current) {
-        this._current.dispose();
-        this._current = null;
+        const old = this._current;
+        this._current = null; // cleared first: old is considered gone even if dispose throws
+        old.dispose();
       }
-      const next = factory();
+      next = factory();
       await next.load(context);
       this._current = next;
       onEnter(next, next.getSpawn(spawnId));
       await fader.in(FADE_MS);
       return true;
     } catch (err) {
-      this._current = null;
+      // If the failure happened before the old scene was disposed (e.g. fader.out
+      // rejected), _current still holds it and is kept as-is so nothing leaks.
+      // A half-loaded new scene is disposed here; its dispose errors are swallowed.
+      if (next) {
+        if (this._current === next) this._current = null;
+        try { next.dispose(); } catch { /* keep the original error */ }
+      }
       this.deps.fader.showMessage('场景加载失败，请刷新页面重试');
       throw err;
     } finally {

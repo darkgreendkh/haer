@@ -13,4 +13,7 @@ test('DomFader resolves via timeout fallback and sets opacity', async () => {
   expect(root.textContent).toContain('x');
   f.showMessage(null);
   expect(root.textContent).not.toContain('x');
+  const o = root.firstElementChild as HTMLElement;
+  expect(o.style.opacity).toBe('0');
+  expect(o.style.pointerEvents).toBe('none');
 });

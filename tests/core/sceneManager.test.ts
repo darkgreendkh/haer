@@ -70,4 +70,31 @@ describe('SceneManager', () => {
     await mgr.goTo('a');
     expect(log.some((l) => l.startsWith('dispose'))).toBe(false);
   });
+
+  test('failed load disposes the half-loaded scene once and rethrows original error', async () => {
+    const { mgr, log } = setup('b');
+    await mgr.goTo('a');
+    await expect(mgr.goTo('b')).rejects.toThrow('boom');
+    expect(log.filter((l) => l === 'dispose:b')).toHaveLength(1);
+  });
+
+  test('fader.out failure keeps old scene (not leaked) and resets busy', async () => {
+    const log: string[] = [];
+    const old = { id: 'old', scene: new THREE.Scene(), physics: {}, load: async () => {},
+      getSpawn: () => ({ position: new THREE.Vector3(), yaw: 0 }), update: () => {},
+      dispose: () => { log.push('dispose:old'); } } as unknown as GameScene;
+    let calls = 0;
+    const m2 = new SceneManager({
+      fader: { out: async () => { if (++calls === 2) throw new Error('out-fail'); }, in: async () => {}, showMessage: () => {} },
+      context: {} as SceneContext,
+      onEnter: () => {},
+    });
+    m2.register('old', () => old);
+    m2.register('b', () => old);
+    await m2.goTo('old');
+    await expect(m2.goTo('b')).rejects.toThrow('out-fail');
+    expect(m2.current).toBe(old);
+    expect(log).toEqual([]);
+    expect(m2.busy).toBe(false);
+  });
 });

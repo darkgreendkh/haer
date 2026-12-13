@@ -22,11 +22,9 @@ export class DomFader implements Fader {
 
   showMessage(text: string | null): void {
     this.message.textContent = text ?? '';
-    if (text !== null) {
-      this.overlay.style.transition = 'none';
-      this.overlay.style.opacity = '1';
-      this.overlay.style.pointerEvents = 'auto';
-    }
+    this.overlay.style.transition = 'none';
+    this.overlay.style.opacity = text !== null ? '1' : '0';
+    this.overlay.style.pointerEvents = text !== null ? 'auto' : 'none';
   }
 
   private fadeTo(opacity: number, ms: number): Promise<void> {
