@@ -5,7 +5,7 @@ import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createPaintedMaterial } from '../../render/painted';
 import { createCastlePlaceholder } from './castlePlaceholder';
 import { createClouds } from './clouds';
-import { createGrassField } from './grass';
+import { type GrassField, createGrassField } from './grass';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
@@ -37,7 +37,7 @@ export class GrasslandScene implements GameScene {
   readonly playerPosition = new THREE.Vector3();
   private sky?: ReturnType<typeof createSky>;
   private clouds?: ReturnType<typeof createClouds>;
-  private grass?: ReturnType<typeof createGrassField>;
+  private grass?: GrassField;
 
   async load(_ctx: SceneContext): Promise<void> {
     // The sky dome covers the background; the clear colour is only a fallback and matches the fog.
@@ -74,6 +74,9 @@ export class GrasslandScene implements GameScene {
     for (const c of castle.colliders) {
       this.physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0, c.tiltX ?? 0);
     }
+
+    // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
+    this.grass.prefill(this.playerPosition);
   }
 
   getSpawn(_spawnId?: string): SpawnPoint {

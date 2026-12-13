@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { GRASS } from '../../src/config';
-import { bladeTransformsForChunk, chunksInRadius, createGrassField } from '../../src/scenes/grassland/grass';
+import { LOAD_RADIUS, bladeTransformsForChunk, chunksInRadius, createGrassField } from '../../src/scenes/grassland/grass';
 import { createHeightFn } from '../../src/scenes/grassland/terrain';
 
 const heightAt = createHeightFn(1213);
@@ -62,13 +62,31 @@ test('blades sit on the terrain inside their chunk, 0.5-0.9 m tall, upright', ()
   expect(headings.size).toBeGreaterThan(20);
 });
 
-function chunkMeshes(field: ReturnType<typeof createGrassField>): THREE.InstancedMesh[] {
+type Field = ReturnType<typeof createGrassField>;
+
+function chunkMeshes(field: Field): THREE.InstancedMesh[] {
   return field.object.children.filter((c): c is THREE.InstancedMesh => c instanceof THREE.InstancedMesh);
+}
+
+/** The chunk set the field should hold for a player at (x, z). */
+function expectedKeys(x: number, z: number): string[] {
+  const cs = GRASS.chunkSize;
+  return chunksInRadius((Math.floor(x / cs) + 0.5) * cs, (Math.floor(z / cs) + 0.5) * cs, LOAD_RADIUS, cs);
+}
+
+/** Runs update() until the fill queue is empty; returns how many calls it took. */
+function settle(field: Field, x: number, z: number): number {
+  let calls = 0;
+  do {
+    field.update(calls, new THREE.Vector3(x, 0, z));
+    calls++;
+  } while (field.pendingCount() > 0 && calls < 1000);
+  return calls;
 }
 
 test('grass field: one InstancedMesh per chunk with a shared geometry and material, pooled on the move', () => {
   const field = createGrassField({ heightAt, seed: 1213 });
-  field.update(0, new THREE.Vector3(1, 0, 1));
+  field.prefill(new THREE.Vector3(1, 0, 1));
   const first = chunkMeshes(field);
   expect(first.length).toBeGreaterThan(0);
   for (const mesh of first) {
@@ -88,15 +106,16 @@ test('grass field: one InstancedMesh per chunk with a shared geometry and materi
   // Moving inside the same chunk changes nothing.
   field.update(1, new THREE.Vector3(9, 0, 12));
   expect(chunkMeshes(field)).toEqual(first);
+  expect(field.pendingCount()).toBe(0);
 
   // Moving far away and back reuses pooled meshes instead of allocating new ones.
   const seen = new Set<THREE.InstancedMesh>(first);
-  field.update(2, new THREE.Vector3(500, 0, 0));
+  settle(field, 500, 0);
   for (const mesh of chunkMeshes(field)) seen.add(mesh);
   const allocated = seen.size;
-  field.update(3, new THREE.Vector3(1, 0, 1));
-  field.update(4, new THREE.Vector3(500, 0, 0));
-  field.update(5, new THREE.Vector3(1, 0, 1));
+  settle(field, 1, 1);
+  settle(field, 500, 0);
+  settle(field, 1, 1);
   for (const mesh of chunkMeshes(field)) seen.add(mesh);
   expect(seen.size).toBe(allocated);
   expect(allocated).toBe(first.length);
@@ -110,4 +129,57 @@ test('grass field: one InstancedMesh per chunk with a shared geometry and materi
 
   field.dispose();
   expect(field.object.children).toHaveLength(0);
+});
+
+test('prefill fills the whole chunk set at once', () => {
+  const field = createGrassField({ heightAt, seed: 1213 });
+  field.prefill(new THREE.Vector3(-20, 0, 37));
+  expect(new Set(field.activeKeys())).toEqual(new Set(expectedKeys(-20, 37)));
+  expect(chunkMeshes(field)).toHaveLength(expectedKeys(-20, 37).length);
+  expect(field.pendingCount()).toBe(0);
+  field.dispose();
+});
+
+test('a border crossing fills at most fillsPerFrame chunks per update, then converges', () => {
+  const field = createGrassField({ heightAt, seed: 1213 });
+  field.prefill(new THREE.Vector3(8, 0, 8));
+  const before = new Set(field.activeKeys());
+  // Step one chunk along +X.
+  field.update(0, new THREE.Vector3(8 + GRASS.chunkSize, 0, 8));
+  const added = field.activeKeys().filter((k) => !before.has(k));
+  expect(added.length).toBeGreaterThan(0);
+  expect(added.length).toBeLessThanOrEqual(GRASS.fillsPerFrame);
+  expect(field.pendingCount()).toBeGreaterThan(0);
+  // Only filled chunks are in the scene graph.
+  expect(chunkMeshes(field)).toHaveLength(field.activeKeys().length);
+
+  let prev = new Set(field.activeKeys());
+  for (let n = 0; n < 50 && field.pendingCount() > 0; n++) {
+    field.update(n, new THREE.Vector3(8 + GRASS.chunkSize, 0, 8));
+    const now = field.activeKeys();
+    expect(now.filter((k) => !prev.has(k)).length).toBeLessThanOrEqual(GRASS.fillsPerFrame);
+    prev = new Set(now);
+  }
+  expect(new Set(field.activeKeys())).toEqual(new Set(expectedKeys(8 + GRASS.chunkSize, 8)));
+  field.dispose();
+});
+
+test('a queued chunk that leaves range before it is filled is dropped, never filled', () => {
+  const field = createGrassField({ heightAt, seed: 1213 });
+  field.prefill(new THREE.Vector3(0, 0, 0));
+  const farA = expectedKeys(500, 0);
+  const farB = new Set(expectedKeys(1000, 0));
+  field.update(0, new THREE.Vector3(500, 0, 0));
+  const filledAtA = new Set(field.activeKeys());
+  expect(field.pendingCount()).toBe(farA.length - GRASS.fillsPerFrame);
+  // Jump again before the queue drains: the rest of the 500 m set must be dropped from the queue.
+  field.update(1, new THREE.Vector3(1000, 0, 0));
+  expect(field.pendingCount()).toBe(farB.size - GRASS.fillsPerFrame);
+  for (let n = 2; n < 100 && field.pendingCount() > 0; n++) {
+    field.update(n, new THREE.Vector3(1000, 0, 0));
+    for (const key of field.activeKeys()) expect(farB.has(key)).toBe(true);
+  }
+  expect(new Set(field.activeKeys())).toEqual(farB);
+  for (const key of farA) if (!filledAtA.has(key)) expect(farB.has(key)).toBe(false);
+  field.dispose();
 });

@@ -12,7 +12,7 @@ const FADE_START = GRASS.nearRadius * 0.8;
  * fade radius from anywhere in the player's chunk (half a diagonal) for blades anywhere in a chunk
  * (another half diagonal). Blades past nearRadius are scaled to zero in the shader.
  */
-const LOAD_RADIUS = GRASS.nearRadius + GRASS.chunkSize * Math.SQRT2;
+export const LOAD_RADIUS = GRASS.nearRadius + GRASS.chunkSize * Math.SQRT2;
 const MIN_HEIGHT = 0.5;
 const MAX_HEIGHT = 0.9;
 /** Bases sink slightly so blades on slopes never float. */
@@ -195,15 +195,25 @@ function createGrassMaterial(uniforms: Record<string, THREE.IUniform>): THREE.Me
   return mat;
 }
 
+export interface GrassField {
+  object: THREE.Object3D;
+  /** Per frame: wind time and player position; queues chunk changes and fills at most GRASS.fillsPerFrame. */
+  update(elapsed: number, playerPos: THREE.Vector3): void;
+  /** Synchronously fills the whole chunk set around playerPos (call while loading). */
+  prefill(playerPos: THREE.Vector3): void;
+  /** Keys of filled chunks currently in the scene graph. */
+  activeKeys(): string[];
+  /** Chunks in range still waiting to be filled. */
+  pendingCount(): number;
+  dispose(): void;
+}
+
 /**
  * Chunked instanced grass around the player: one pooled InstancedMesh per chunk sharing one geometry
- * and material. Chunks are reassigned only when the player's chunk changes; wind runs on the GPU.
+ * and material. The chunk set changes only when the player's chunk changes; arriving chunks are
+ * filled a few per frame (they start beyond the fade radius, so the delay is invisible). Wind runs on the GPU.
  */
-export function createGrassField(opts: { heightAt: HeightFn; seed: number }): {
-  object: THREE.Object3D;
-  update(elapsed: number, playerPos: THREE.Vector3): void;
-  dispose(): void;
-} {
+export function createGrassField(opts: { heightAt: HeightFn; seed: number }): GrassField {
   const uniforms = {
     uTime: { value: 0 },
     uPlayer: { value: new THREE.Vector2() },
@@ -220,6 +230,8 @@ export function createGrassField(opts: { heightAt: HeightFn; seed: number }): {
   const group = new THREE.Group();
   group.name = 'grass';
   const active = new Map<string, THREE.InstancedMesh>();
+  /** Insertion-ordered keys waiting for a fill. */
+  const pending = new Set<string>();
   const pool: THREE.InstancedMesh[] = [];
   let lastI = NaN;
   let lastJ = NaN;
@@ -250,40 +262,61 @@ export function createGrassField(opts: { heightAt: HeightFn; seed: number }): {
     );
   }
 
+  /** Recomputes the wanted set when the player's chunk changes: releases departing chunks, queues arriving ones. */
+  function refresh(playerPos: THREE.Vector3): void {
+    const ci = Math.floor(playerPos.x / GRASS.chunkSize);
+    const cj = Math.floor(playerPos.z / GRASS.chunkSize);
+    if (ci === lastI && cj === lastJ) return;
+    lastI = ci;
+    lastJ = cj;
+    const wanted = new Set(
+      chunksInRadius((ci + 0.5) * GRASS.chunkSize, (cj + 0.5) * GRASS.chunkSize, LOAD_RADIUS, GRASS.chunkSize),
+    );
+    for (const [key, mesh] of active) {
+      if (wanted.has(key)) continue;
+      group.remove(mesh);
+      pool.push(mesh);
+      active.delete(key);
+    }
+    for (const key of pending) if (!wanted.has(key)) pending.delete(key);
+    for (const key of wanted) if (!active.has(key)) pending.add(key);
+  }
+
+  function fillPending(limit: number): void {
+    let filled = 0;
+    for (const key of pending) {
+      if (filled >= limit) break;
+      pending.delete(key);
+      const mesh = pool.pop() ?? createChunkMesh();
+      assign(mesh, key);
+      group.add(mesh);
+      active.set(key, mesh);
+      filled++;
+    }
+  }
+
   return {
     object: group,
     update(elapsed, playerPos) {
       uniforms.uTime.value = elapsed;
       uniforms.uPlayer.value.set(playerPos.x, playerPos.z);
-      const ci = Math.floor(playerPos.x / GRASS.chunkSize);
-      const cj = Math.floor(playerPos.z / GRASS.chunkSize);
-      if (ci === lastI && cj === lastJ) return;
-      lastI = ci;
-      lastJ = cj;
-      const wanted = new Set(
-        chunksInRadius((ci + 0.5) * GRASS.chunkSize, (cj + 0.5) * GRASS.chunkSize, LOAD_RADIUS, GRASS.chunkSize),
-      );
-      // Release first so the pool can serve the chunks coming into range.
-      for (const [key, mesh] of active) {
-        if (wanted.has(key)) continue;
-        group.remove(mesh);
-        pool.push(mesh);
-        active.delete(key);
-      }
-      for (const key of wanted) {
-        if (active.has(key)) continue;
-        const mesh = pool.pop() ?? createChunkMesh();
-        assign(mesh, key);
-        group.add(mesh);
-        active.set(key, mesh);
-      }
+      refresh(playerPos);
+      fillPending(GRASS.fillsPerFrame);
     },
+    prefill(playerPos) {
+      uniforms.uPlayer.value.set(playerPos.x, playerPos.z);
+      refresh(playerPos);
+      fillPending(Infinity);
+    },
+    activeKeys: () => [...active.keys()],
+    pendingCount: () => pending.size,
     dispose() {
       for (const mesh of [...active.values(), ...pool]) {
         group.remove(mesh);
         mesh.dispose();
       }
       active.clear();
+      pending.clear();
       pool.length = 0;
       geometry.dispose();
       material.dispose();
