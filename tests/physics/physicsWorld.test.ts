@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { beforeAll, expect, test } from 'vitest';
 import { PhysicsWorld, initPhysics } from '../../src/physics/PhysicsWorld';
 
@@ -48,6 +49,21 @@ test('castRayDown misses outside geometry and hits a box top', () => {
   pw.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0.5, 1));
   expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(0.5, 2);
   expect(pw.castRayDown(5, 5, 10)).toBeNull();
+  pw.dispose();
+});
+
+test('castRayDown does not advance a body with a pending kinematic move, and ignores it', () => {
+  const pw = new PhysicsWorld();
+  const body = pw.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 5, 0));
+  pw.world.createCollider(RAPIER.ColliderDesc.ball(0.5), body);
+  pw.step(1 / 60);
+  body.setNextKinematicTranslation({ x: 3, y: 5, z: 0 });
+  pw.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0.5, 1));
+  expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(0.5, 2); // ball above the box is skipped
+  expect(body.translation().x).toBe(0);
+  expect(body.translation().y).toBe(5);
+  pw.step(1 / 60); // the pending move still applies on the real step
+  expect(body.translation().x).toBeCloseTo(3, 3);
   pw.dispose();
 });
 

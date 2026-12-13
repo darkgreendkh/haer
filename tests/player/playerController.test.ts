@@ -99,11 +99,19 @@ test('respawns when falling below -50', () => {
   attach();
   let minY = Infinity;
   let respawned = false;
+  let rx = NaN;
+  let rz = NaN;
   run(player, physics, 60 * 8, IDLE, true, NO_LOOK, () => {
     const y = player.position.y;
     minY = Math.min(minY, y);
-    if (minY < -40 && y > 5) respawned = true;
+    if (minY < -40 && y > 5 && !respawned) {
+      respawned = true;
+      rx = player.position.x;
+      rz = player.position.z;
+    }
   });
+  expect(Math.abs(rx - 0)).toBeLessThan(0.1);
+  expect(Math.abs(rz - 0)).toBeLessThan(0.1);
   expect(minY).toBeLessThan(-40);
   expect(respawned).toBe(true);
   physics.dispose();

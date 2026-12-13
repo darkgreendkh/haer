@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Input } from '../../src/core/Input';
 
 let target: HTMLElement;
@@ -104,4 +104,20 @@ test('losing lock clears held keys and pending mouse delta', () => {
   setLockElement(null);
   expect(input.moveInput().forward).toBe(0);
   expect(input.consumeMouseDelta()).toEqual({ dx: 0, dy: 0 });
+});
+
+test('requestLock swallows a rejected requestPointerLock promise', async () => {
+  const proc = (globalThis as unknown as { process: { on(e: string, f: (x: unknown) => void): void; off(e: string, f: (x: unknown) => void): void } }).process;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  proc.on('unhandledRejection', onUnhandled);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  (target as unknown as { requestPointerLock: () => Promise<void> }).requestPointerLock =
+    () => Promise.reject(new Error('WrongDocumentError'));
+  expect(() => input.requestLock()).not.toThrow();
+  await new Promise((r) => setTimeout(r, 20));
+  proc.off('unhandledRejection', onUnhandled);
+  expect(unhandled).toEqual([]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
 });

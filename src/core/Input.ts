@@ -26,7 +26,15 @@ export class Input {
   }
 
   requestLock(): void {
-    this.lockTarget.requestPointerLock?.();
+    try {
+      // Chrome returns a promise that can reject (e.g. WrongDocumentError); swallow it.
+      const result = (this.lockTarget.requestPointerLock as (() => unknown) | undefined)?.call(this.lockTarget);
+      if (result instanceof Promise) {
+        result.catch((err: unknown) => console.warn('Pointer lock request failed:', err));
+      }
+    } catch (err) {
+      console.warn('Pointer lock request failed:', err);
+    }
   }
 
   moveInput(): MoveInput {

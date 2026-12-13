@@ -73,15 +73,23 @@ export class PhysicsWorld {
     }
   }
 
-  /** Returns the y of the first surface hit by a downward ray, or null. */
+  /**
+   * Returns the y of the first surface hit by a downward ray, or null.
+   * Kinematic bodies (the player capsule) are excluded, so only static geometry is hit.
+   * Never moves bodies: a pending kinematic translation stays pending.
+   */
   castRayDown(x: number, z: number, fromY = 1000): number | null {
     // Rapier's broad phase (used by ray casts) only learns about new colliders on step().
+    // Refresh it with a zero-length step so no body advances.
     if (this.dirty) {
+      const dt = this.world.timestep;
+      this.world.timestep = 0;
       this.world.step();
+      this.world.timestep = dt;
       this.dirty = false;
     }
     const ray = new RAPIER.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });
-    const hit = this.world.castRay(ray, fromY + 1000, true);
+    const hit = this.world.castRay(ray, fromY + 1000, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
     return hit ? fromY - hit.timeOfImpact : null;
   }
 
