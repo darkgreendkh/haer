@@ -8,6 +8,23 @@ import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
 const heightAt = createHeightFn(WORLD.seed);
 
+/** Shadow-casting key light built from LIGHTING (add both the light and its target to the scene). */
+export function createSunLight(): THREE.DirectionalLight {
+  const sun = new THREE.DirectionalLight(LIGHTING.sunColor, LIGHTING.sunIntensity);
+  sun.target.position.set(...LIGHTING.sunTarget);
+  sun.position.copy(sun.target.position)
+    .addScaledVector(new THREE.Vector3(...LIGHTING.sunDirection).normalize(), LIGHTING.sunDistance);
+  sun.castShadow = true;
+  sun.shadow.intensity = LIGHTING.shadowIntensity;
+  sun.shadow.bias = LIGHTING.shadowBias;
+  sun.shadow.normalBias = LIGHTING.shadowNormalBias;
+  sun.shadow.mapSize.set(RENDER.shadowMapSize, RENDER.shadowMapSize);
+  const e = LIGHTING.shadowHalfExtent;
+  Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: LIGHTING.shadowNear, far: LIGHTING.shadowFar });
+  sun.shadow.camera.updateProjectionMatrix();
+  return sun;
+}
+
 /** Milestone-1 prototype: procedural terrain, grey-box castle, boundary wall. */
 export class GrasslandScene implements GameScene {
   readonly id = 'grassland';
@@ -19,15 +36,7 @@ export class GrasslandScene implements GameScene {
     this.scene.fog = new THREE.Fog(0x9ec9e8, RENDER.fogNear, RENDER.fogFar);
 
     this.scene.add(new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity));
-    const sun = new THREE.DirectionalLight(LIGHTING.sunColor, LIGHTING.sunIntensity);
-    sun.target.position.set(0, 0, -30);
-    sun.position.copy(sun.target.position)
-      .addScaledVector(new THREE.Vector3(...LIGHTING.sunDirection).normalize(), LIGHTING.sunDistance);
-    sun.castShadow = true;
-    sun.shadow.intensity = LIGHTING.shadowIntensity;
-    sun.shadow.normalBias = LIGHTING.shadowNormalBias;
-    sun.shadow.mapSize.set(RENDER.shadowMapSize, RENDER.shadowMapSize);
-    Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 250 });
+    const sun = createSunLight();
     this.scene.add(sun, sun.target);
 
     this.scene.add(

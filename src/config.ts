@@ -7,21 +7,29 @@ export const RENDER = { maxPixelRatio: 2, shadowMapSize: 2048, fogNear: 80, fogF
 export const FRAME = { maxDt: 0.1 };
 export const FADE_MS = 400;
 /**
- * Grassland key/fill lights. The sun comes from the right of the spawn view (+X), high and slightly behind,
- * so castle roofs and +X faces sit in the top toon band, spawn-facing (+Z) faces in the middle band, and
- * -X faces in the darkest band. Hemisphere fill is kept low so the bands are not washed out.
+ * Grassland key/fill lights. The sun comes from the right of the spawn view (+X), high and slightly behind.
+ * Through the toon ramp's N.L lookup, roofs and +X faces sit in the top band, spawn-facing (+Z) faces in the
+ * middle band (N.L 0.2, clear of the band edges for the 3-band presets) and -X faces in the darkest band.
+ * Hemisphere fill is kept low so the bands are not washed out.
  */
 export const LIGHTING = {
   sunColor: 0xfff2dc,
   sunIntensity: 4.0,
   /** Direction from the shadow target toward the sun (normalised at use). */
-  sunDirection: [0.78, 0.6, 0.15] as [number, number, number],
+  sunDirection: [0.76, 0.6, 0.2] as [number, number, number],
   sunDistance: 100,
+  sunTarget: [0, 0, -30] as [number, number, number],
   hemiSky: 0xdbe8ff,
   hemiGround: 0x6b7a52,
   hemiIntensity: 0.6,
   /** Shadowed direct light keeps 1 - 0.65 = 0.35 of the sun, matching the ramp's darkest band. */
   shadowIntensity: 0.65,
-  /** World-space offset along the normal; removes acne on lit faces (painted materials cast from front faces). */
-  shadowNormalBias: 0.05,
+  /** Depth bias (negative = toward lit); about 0.12 m over the 249 m depth range. Stops self-shadow on back faces. */
+  shadowBias: -0.0005,
+  /** World-space offset along the normal for receivers; about 0.44 of a shadow texel (140 m / 2048). */
+  shadowNormalBias: 0.03,
+  /** Orthographic shadow frustum: half-width around the target, near, far. */
+  shadowHalfExtent: 70,
+  shadowNear: 1,
+  shadowFar: 250,
 };
