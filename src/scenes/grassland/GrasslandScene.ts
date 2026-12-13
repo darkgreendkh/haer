@@ -4,6 +4,8 @@ import type { GameScene, SceneContext, SpawnPoint } from '../../core/GameScene';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createPaintedMaterial } from '../../render/painted';
 import { createCastlePlaceholder } from './castlePlaceholder';
+import { createClouds } from './clouds';
+import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
 const heightAt = createHeightFn(WORLD.seed);
@@ -13,7 +15,7 @@ export function createSunLight(): THREE.DirectionalLight {
   const sun = new THREE.DirectionalLight(LIGHTING.sunColor, LIGHTING.sunIntensity);
   sun.target.position.set(...LIGHTING.sunTarget);
   sun.position.copy(sun.target.position)
-    .addScaledVector(new THREE.Vector3(...LIGHTING.sunDirection).normalize(), LIGHTING.sunDistance);
+    .addScaledVector(SUN_DIRECTION, LIGHTING.sunDistance);
   sun.castShadow = true;
   sun.shadow.intensity = LIGHTING.shadowIntensity;
   sun.shadow.bias = LIGHTING.shadowBias;
@@ -25,15 +27,21 @@ export function createSunLight(): THREE.DirectionalLight {
   return sun;
 }
 
-/** Milestone-1 prototype: procedural terrain, grey-box castle, boundary wall. */
+/** Milestone-1 prototype: watercolour sky and clouds, procedural terrain, grey-box castle, boundary wall. */
 export class GrasslandScene implements GameScene {
   readonly id = 'grassland';
   readonly scene = new THREE.Scene();
   physics!: PhysicsWorld;
+  private sky?: ReturnType<typeof createSky>;
+  private clouds?: ReturnType<typeof createClouds>;
 
   async load(_ctx: SceneContext): Promise<void> {
-    this.scene.background = new THREE.Color(0x9ec9e8);
-    this.scene.fog = new THREE.Fog(0x9ec9e8, RENDER.fogNear, RENDER.fogFar);
+    // The sky dome covers the background; the clear colour is only a fallback and matches the fog.
+    this.scene.background = HORIZON_COLOR.clone();
+    this.scene.fog = new THREE.Fog(HORIZON_COLOR, RENDER.fogNear, RENDER.fogFar);
+    this.sky = createSky();
+    this.clouds = createClouds(WORLD.seed);
+    this.scene.add(this.sky.mesh, this.clouds.group);
 
     this.scene.add(new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity));
     const sun = createSunLight();
@@ -64,7 +72,10 @@ export class GrasslandScene implements GameScene {
     return { position: new THREE.Vector3(0, heightAt(0, 0), 0), yaw: 0 };
   }
 
-  update(_dt: number, _elapsed: number): void {}
+  update(dt: number, elapsed: number): void {
+    this.sky?.update(elapsed);
+    this.clouds?.update(dt);
+  }
 
   dispose(): void {
     this.scene.traverse((o) => {
