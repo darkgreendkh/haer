@@ -40,7 +40,6 @@ export class PortalDoor implements Portal {
   private readonly opts: PortalDoorOptions;
   private readonly leafPivot: THREE.Group;
   private readonly shutBody: RAPIER.RigidBody;
-  private readonly vestibuleBody: RAPIER.RigidBody;
   private readonly closedPos: { x: number; y: number; z: number };
   private readonly openPos: { x: number; y: number; z: number };
 
@@ -58,7 +57,6 @@ export class PortalDoor implements Portal {
     const W = PORTAL.doorWidth;
     const H = PORTAL.doorHeight;
     const D = PORTAL.wallDepth;
-    const V = PORTAL.vestibuleDepth;
 
     this.anchor = new THREE.Group();
     this.anchor.name = `portal-door-${opts.id}`;
@@ -116,38 +114,7 @@ export class PortalDoor implements Portal {
     this.shutBody = opts.physics.addKinematicBody(this.closedPos, q);
     opts.physics.addBoxTo(this.shutBody, { x: 0, y: 0, z: 0 }, { x: W / 2, y: H / 2, z: 0.08 });
 
-    // 5. Vestibule colliders behind the threshold (floor, sides, back wall) so stepping across never clips or falls
-    this.vestibuleBody = opts.physics.addKinematicBody(
-      { x: opts.anchor.position[0], y: opts.anchor.position[1], z: opts.anchor.position[2] },
-      q,
-    );
-    const sideT = 0.2;
-    const floorT = 0.3;
-    // Floor
-    opts.physics.addBoxTo(
-      this.vestibuleBody,
-      { x: 0, y: -floorT / 2, z: V / 2 },
-      { x: W / 2 + sideT, y: floorT / 2, z: V / 2 + 0.1 },
-    );
-    // Left and right vestibule side walls
-    opts.physics.addBoxTo(
-      this.vestibuleBody,
-      { x: -W / 2 - sideT / 2, y: H / 2, z: V / 2 },
-      { x: sideT / 2, y: H / 2, z: V / 2 },
-    );
-    opts.physics.addBoxTo(
-      this.vestibuleBody,
-      { x: W / 2 + sideT / 2, y: H / 2, z: V / 2 },
-      { x: sideT / 2, y: H / 2, z: V / 2 },
-    );
-    // Back stop wall at z = V
-    opts.physics.addBoxTo(
-      this.vestibuleBody,
-      { x: 0, y: H / 2, z: V + sideT / 2 },
-      { x: W / 2 + sideT, y: H / 2, z: sideT / 2 },
-    );
-
-    // 6. Interactable (aim at the door leaf)
+    // 5. Interactable (aim at the door leaf)
     this.interactable = {
       object: this.leafPivot,
       prompt: () => this.getPrompt(),
@@ -187,7 +154,6 @@ export class PortalDoor implements Portal {
     this.disposed = true;
     if (!this.opts.physics.disposed) {
       this.opts.physics.removeBody(this.shutBody);
-      this.opts.physics.removeBody(this.vestibuleBody);
     }
     disposeObject3D(this.group);
   }

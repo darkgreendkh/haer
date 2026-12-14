@@ -301,7 +301,7 @@ export function createLayout(): Layout {
   const vestX0 = H_W + WALL_T;
   const vestX1 = vestX0 + PORTAL.vestibuleDepth;
   const vestPad = 0.2;
-  addCollider(vestX0, vestX1 + vestPad, -SLAB, 0, mdZ0 - vestPad, mdZ1 + vestPad); // floor
+  addCollider(vestX0, vestX1 + vestPad, -SLAB, 0, mdZ0 - vestPad, mdZ1 + vestPad); // floor (flush edge-to-edge with hall floor)
   addCollider(vestX0, vestX1, 0, PORTAL.doorHeight, mdZ0 - vestPad, mdZ0); // north side
   addCollider(vestX0, vestX1, 0, PORTAL.doorHeight, mdZ1, mdZ1 + vestPad); // south side
   addCollider(vestX1, vestX1 + vestPad, 0, PORTAL.doorHeight, mdZ0 - vestPad, mdZ1 + vestPad); // back wall

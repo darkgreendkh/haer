@@ -107,3 +107,15 @@ export const PORTAL = {
   rtScale: 0.75,
   rtSamples: 4,
 };
+
+/** Seaside town world tuning and render budget. */
+export const SEASIDE = {
+  seed: 2024,
+  playableHalfX: 60,
+  playableHalfZ: 45,
+  maxWalkSlopeDeg: 25,
+  waveAmplitude: 0.12,
+  gulls: 8,
+  maxDrawCalls: 220,
+  maxTriangles: 600_000,
+};

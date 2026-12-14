@@ -93,6 +93,7 @@ async function boot(hud: Hud): Promise<void> {
   postfx.warmUp();
   manager.register('grassland', () => new GrasslandScene());
   manager.register('interior', () => new InteriorScene());
+  manager.register('seaside', async () => new (await import('./scenes/seaside/SeasideScene')).SeasideScene());
 
   const debug = params.debug ? new DebugPanel(document.body) : null;
   if (debug) engine.renderer.info.autoReset = false; // composer renders several passes per frame
