@@ -60,6 +60,9 @@ export const CASTLE = {
   kneeBendUp: 0.4,
   /** Chimney steam ring-buffer size (puffs alive at once, all chimneys together). */
   steamPuffs: 60,
-  /** Kneeling / rising pause while the player is inside the below-deck footprint expanded by this (metres). */
-  kneelClearance: 1,
+  /**
+   * Kneeling / rising pause zone: the below-deck collider footprint grown by PLAYER.capsuleRadius plus this skin
+   * (metres), front edge clipped at the porch front so the stair landing never pauses the castle.
+   */
+  kneelSkin: 0.1,
 };

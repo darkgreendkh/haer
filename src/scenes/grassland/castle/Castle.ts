@@ -66,7 +66,11 @@ export class Castle {
   private levelY = 0;
   private prevCrouch: number;
   private readonly porchFrontZ: number;
-  /** Hull-local x/z box of everything below the deck (barrel, bay, porch, railings), grown by kneelClearance. */
+  /**
+   * Kneel-pause zone, hull-local x/z: the box around every below-deck part (barrel, sockets, brackets, bay, porch,
+   * railings) grown by the player's capsule radius plus CASTLE.kneelSkin, front edge clipped at
+   * porchFrontZ - capsuleRadius (the stair landing is handled by the stair deferral instead).
+   */
   private readonly footprint = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
 
   private readonly legs: LegFrame[] = [];
@@ -101,13 +105,15 @@ export class Castle {
     const fp = this.footprint;
     for (const p of this.bp.parts) {
       if (p.position[1] - p.size[1] / 2 >= CASTLE.hullHeight) continue; // on the deck
-      const r = p.rotationY ? Math.max(p.size[0], p.size[2]) / 2 : 0;
-      const hx = r || p.size[0] / 2, hz = r || p.size[2] / 2;
+      // Exact x/z extents of the box turned by rotationY.
+      const c = Math.abs(Math.cos(p.rotationY)), sn = Math.abs(Math.sin(p.rotationY));
+      const hx = (c * p.size[0] + sn * p.size[2]) / 2, hz = (sn * p.size[0] + c * p.size[2]) / 2;
       fp.minX = Math.min(fp.minX, p.position[0] - hx); fp.maxX = Math.max(fp.maxX, p.position[0] + hx);
       fp.minZ = Math.min(fp.minZ, p.position[2] - hz); fp.maxZ = Math.max(fp.maxZ, p.position[2] + hz);
     }
-    fp.minX -= CASTLE.kneelClearance; fp.maxX += CASTLE.kneelClearance;
-    fp.minZ -= CASTLE.kneelClearance; fp.maxZ += CASTLE.kneelClearance;
+    const grow = PLAYER.capsuleRadius + CASTLE.kneelSkin;
+    fp.minX -= grow; fp.maxX += grow; fp.maxZ += grow;
+    fp.minZ = Math.max(fp.minZ - grow, this.porchFrontZ - PLAYER.capsuleRadius);
 
     this.brain = new CastleBrain(state.docked);
     this.out = this.brain.output;
@@ -173,7 +179,7 @@ export class Castle {
    * One frame (order: brain, route, hull pose, legs, stairs, physics, steam).
    *
    * Kneel pause: while kneeling or rising, if the player stands under the hull (inside the below-deck footprint
-   * grown by CASTLE.kneelClearance, feet below the hull bottom), the brain gets dt = 0, so the crouch holds
+   * grown by the capsule radius plus CASTLE.kneelSkin and clipped at the porch front, feet below the hull bottom), the brain gets dt = 0, so the crouch holds
    * (and no mode change happens) until the player steps out. Moving bodies do not push the player's character
    * controller, so the hull must not sink onto them.
    */

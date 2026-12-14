@@ -190,8 +190,8 @@ function hullLocalAtStart(z: number): THREE.Vector3 {
 test('a player waiting on the stair footprint while the castle docks is not trapped', () => {
   const porch = createBlueprint(CASTLE.seed).parts.find((p) => p.kind === 'porch')!;
   const porchFrontZ = porch.position[2] - porch.size[2] / 2;
-  // On tread 3's footprint (outer quarter), on the ground, where the stairs will come down.
-  const spot = hullLocalAtStart(porchFrontZ - 2.75 * CASTLE.stairDepth);
+  // On the centre of tread 3's footprint, on the ground, where the stairs will come down.
+  const spot = hullLocalAtStart(porchFrontZ - 2.5 * CASTLE.stairDepth);
   const c = makeCastle({ routeS: 0, docked: false });
   const yaw = castleRoute.yawAt(0); // facing the castle's forward: away from the porch
   const player = walkPlayer(c, { position: spot, yaw }, 8, undefined, IDLE);
@@ -209,6 +209,18 @@ test('a player waiting on the stair footprint while the castle docks is not trap
   expect(c.mode).toBe('docked');
   expect(Math.abs(player.position.y - c.position.y)).toBeLessThan(0.15);
   c.dispose();
+});
+
+test('a player waiting on the landing in front of the porch does not stop the castle docking', () => {
+  const porch = createBlueprint(CASTLE.seed).parts.find((p) => p.kind === 'porch')!;
+  const porchFrontZ = porch.position[2] - porch.size[2] / 2;
+  for (const treads of [1.5, 2.5]) { // tread 2 and tread 3 centres: where a player naturally waits
+    const c = makeCastle({ routeS: 0, docked: false });
+    tick(c, 8, hullLocalAtStart(porchFrontZ - treads * CASTLE.stairDepth));
+    expect(c.mode, `${treads}`).toBe('docked');
+    expect(c.position.y).toBeLessThan(CASTLE.hullBottomDocked + 0.1);
+    c.dispose();
+  }
 });
 
 test('kneeling holds while the player stands under the hull', () => {
