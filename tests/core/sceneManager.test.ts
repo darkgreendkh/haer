@@ -85,7 +85,7 @@ describe('SceneManager', () => {
       dispose: () => { log.push('dispose:old'); } } as unknown as GameScene;
     let calls = 0;
     const m2 = new SceneManager({
-      fader: { out: async () => { if (++calls === 2) throw new Error('out-fail'); }, in: async () => {}, showMessage: () => {} },
+      fader: { out: async () => { if (++calls === 1) throw new Error('out-fail'); }, in: async () => {}, showMessage: () => {} },
       context: {} as SceneContext,
       onEnter: () => {},
     });
@@ -96,5 +96,11 @@ describe('SceneManager', () => {
     expect(m2.current).toBe(old);
     expect(log).toEqual([]);
     expect(m2.busy).toBe(false);
+  });
+
+  test('the first goTo (no current scene) skips fader.out', async () => {
+    const { mgr, log } = setup();
+    await mgr.goTo('a');
+    expect(log).toEqual(['load:a', 'enter:a', 'in']);
   });
 });

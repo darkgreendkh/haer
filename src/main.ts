@@ -29,6 +29,7 @@ async function boot(hud: Hud): Promise<void> {
     fader,
     context: { renderer: engine.renderer, camera: engine.camera },
     onEnter: (scene, spawn) => {
+      hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
       player.attach(scene.physics, spawn);
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
@@ -39,6 +40,7 @@ async function boot(hud: Hud): Promise<void> {
       }
     },
   });
+  void fader.out(0); // opaque while the first scene loads; the loading text sits above it
   manager.register('grassland', () => new GrasslandScene());
 
   const debug = params.debug ? new DebugPanel(document.body) : null;

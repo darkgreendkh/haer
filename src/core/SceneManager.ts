@@ -35,7 +35,8 @@ export class SceneManager {
     let next: GameScene | null = null;
     try {
       const { fader, context, onEnter } = this.deps;
-      await fader.out(FADE_MS);
+      // Nothing to fade away on the very first entry (the caller keeps the fader opaque while booting).
+      if (this._current) await fader.out(FADE_MS);
       if (this._current) {
         const old = this._current;
         this._current = null; // cleared first: old is considered gone even if dispose throws

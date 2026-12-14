@@ -1,6 +1,7 @@
 import { LOAD_FAILED_TEXT } from '../core/SceneManager';
 
 export const LOADING_TEXT = '正在展开草原…';
+export const LOADING_Z = '1500';
 const PAUSE_TEXT = '点击继续 · WASD 移动 · Shift 奔跑 · 空格 跳跃 · Esc 暂停';
 
 export class Hud {
@@ -20,7 +21,8 @@ export class Hud {
     };
     this.pause = layer('500', 'rgba(0,0,0,0.45)');
     this.pause.textContent = PAUSE_TEXT;
-    this.loading = layer('900', 'rgba(0,0,0,0.6)');
+    // Above the fader (z 1000) so the text stays readable while the fader is opaque during the boot load.
+    this.loading = layer(LOADING_Z, 'rgba(0,0,0,0.6)');
   }
 
   setPaused(paused: boolean): void {
