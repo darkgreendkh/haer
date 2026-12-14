@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
-import { createSteam, puffState } from '../../../src/scenes/grassland/castle/steam';
+import { STEAM_TINT_GAIN, createSteam, puffState } from '../../../src/scenes/grassland/castle/steam';
 
 test('puffs grow, rise and fade out', () => {
   let prev = puffState(0, 6);
@@ -30,5 +30,18 @@ test('puffs stay in the world and drift with the wind when emitters move away', 
   s.update(1, [], wind); // emitter gone (castle walked off)
   m.getMatrixAt(0, mat); q.setFromMatrixPosition(mat);
   expect(q.x - p.x).toBeCloseTo(0.6, 1); expect(q.y).toBeGreaterThan(p.y);
+  s.dispose();
+});
+test('effective steam colour stays under the bloom threshold', () => {
+  const c = new THREE.Color(0xf3eee4).multiplyScalar(STEAM_TINT_GAIN);
+  expect(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b).toBeLessThanOrEqual(0.8);
+});
+test('a long dt spreads new puffs along their drift instead of stacking them', () => {
+  const s = createSteam(60, 3), m = s.object as THREE.InstancedMesh, mat = new THREE.Matrix4();
+  s.update(2, [new THREE.Vector3(0, 20, 0)], new THREE.Vector3(1, 0, 0));
+  const xs: number[] = [];
+  for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, mat); xs.push(mat.elements[12]); }
+  expect(m.count).toBeGreaterThanOrEqual(3);
+  expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.5);
   s.dispose();
 });
