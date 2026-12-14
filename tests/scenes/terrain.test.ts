@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
-import { WORLD } from '../../src/config';
+import { PLAYER, WORLD } from '../../src/config';
 import { mulberry32 } from '../../src/core/random';
 import { PhysicsWorld, initPhysics } from '../../src/physics/PhysicsWorld';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from '../../src/scenes/grassland/terrain';
@@ -95,4 +95,17 @@ test('terrain mesh has vertex colours and matches heightFn', () => {
   for (let n = 0; n < pos.count; n++) {
     expect(pos.getY(n)).toBeCloseTo(h(pos.getX(n), pos.getZ(n)), 4);
   }
+});
+
+test('the boundary wall stands on ground too steep to climb', () => {
+  const limit = Math.tan((PLAYER.maxSlopeDeg * Math.PI) / 180);
+  let min = Infinity;
+  for (let k = 0; k < 360; k += 3) {
+    const a = (k * Math.PI) / 180;
+    const radial = (r: number) => h(Math.cos(a) * r, Math.sin(a) * r);
+    // Radial slope over the last 10 m before the wall.
+    const slope = (radial(WORLD.wallRadius) - radial(WORLD.wallRadius - 10)) / 10;
+    min = Math.min(min, slope);
+  }
+  expect(min).toBeGreaterThan(limit);
 });

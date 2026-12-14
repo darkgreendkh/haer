@@ -32,7 +32,7 @@ describe('createProps', () => {
     const a = createProps(heightAt, 7);
     const b = createProps(heightAt, 7);
     const c = createProps(heightAt, 8);
-    const plain = (cs: typeof a.colliders) => cs.map((k) => ({ ...k, center: k.center.toArray(), halfExtents: k.halfExtents?.toArray() }));
+    const plain = (cs: typeof a.colliders) => cs.map((k) => ({ ...k, center: k.center.toArray(), halfExtents: k.kind === 'box' ? k.halfExtents.toArray() : undefined }));
     expect(plain(a.colliders)).toEqual(plain(b.colliders));
     expect(plain(a.colliders)).not.toEqual(plain(c.colliders));
   });

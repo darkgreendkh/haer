@@ -10,16 +10,20 @@ export const CASTLE_Z = -60;
 const CASTLE_FLAT_RADIUS = 25;
 /** Distance over which a flattened pad blends back into the hills (kept wide so slopes stay gentle). */
 const PAD_BLEND = 40;
-const HILL_START = WORLD.playableRadius;
-const HILL_END = 480;
-const HILL_LIFT = 70;
+/** The rim starts rising well inside the playable radius so the boundary wall (r = 320) stands on ground steeper than the climb limit. */
+const HILL_START = 270;
+const HILL_END = 395;
+const HILL_LIFT = 85;
+/** Rolling hills fade out over this band so the rim slope alone decides the steepness near the wall. */
+const HILLS_FADE_START = 240;
+const HILLS_FADE_END = 300;
 
 function smoothstep(a: number, b: number, v: number): number {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
 
-/** Rolling hills (about +-6 m) with flat spawn and castle pads and a mountain rim beyond the playable radius. */
+/** Rolling hills (about +-6 m) with flat spawn and castle pads and a mountain rim that starts rising at r = 270 (so the boundary wall at 320 stands on a steep slope). */
 export function createHeightFn(seed: number): HeightFn {
   const rand = mulberry32(seed);
   const broad = createNoise2D(rand);
@@ -33,7 +37,8 @@ export function createHeightFn(seed: number): HeightFn {
       Math.hypot(x - CASTLE_X, z - CASTLE_Z),
     );
     const rim = HILL_LIFT * smoothstep(HILL_START, HILL_END, Math.hypot(x, z));
-    return hills * spawnW * castleW + rim;
+    const hillsW = 1 - smoothstep(HILLS_FADE_START, HILLS_FADE_END, Math.hypot(x, z));
+    return hills * spawnW * castleW * hillsW + rim;
   };
 }
 

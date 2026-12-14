@@ -20,14 +20,9 @@ const EDGE_MARGIN = 10;
 const FLOWER_EXTRA_CLEARANCE = 6;
 const FLOWER_PATCH_MIN_DIST = 8;
 
-export interface PropCollider {
-  kind: 'box' | 'cylinder';
-  center: THREE.Vector3;
-  halfExtents?: THREE.Vector3;
-  radius?: number;
-  halfHeight?: number;
-  rotationY?: number;
-}
+export type PropCollider =
+  | { kind: 'box'; center: THREE.Vector3; halfExtents: THREE.Vector3; rotationY?: number }
+  | { kind: 'cylinder'; center: THREE.Vector3; radius: number; halfHeight: number };
 
 /**
  * Deterministic rejection sampling of up to `count` points in a disc of `radius` around the origin, at least

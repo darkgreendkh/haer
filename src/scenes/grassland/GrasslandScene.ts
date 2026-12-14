@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { LIGHTING, RENDER, WORLD } from '../../config';
 import type { GameScene, SceneContext, SpawnPoint } from '../../core/GameScene';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
+import { disposeObject3D } from '../../render/dispose';
 import { createPaintedMaterial } from '../../render/painted';
+import { precompile } from '../../render/precompile';
+import { followShadow } from '../../render/shadowFollow';
 import { createCastlePlaceholder } from './castlePlaceholder';
 import { createClouds } from './clouds';
 import { type GrassField, createGrassField } from './grass';
@@ -33,7 +36,8 @@ export function createSunLight(): THREE.DirectionalLight {
 export class GrasslandScene implements GameScene {
   readonly id = 'grassland';
   readonly scene = new THREE.Scene();
-  physics!: PhysicsWorld;
+  private _physics?: PhysicsWorld;
+  private sun?: THREE.DirectionalLight;
   /** Player feet position; main.ts copies it in before each update(). */
   readonly playerPosition = new THREE.Vector3();
   private sky?: ReturnType<typeof createSky>;
@@ -41,7 +45,13 @@ export class GrasslandScene implements GameScene {
   private grass?: GrassField;
   private props?: Props;
 
-  async load(_ctx: SceneContext): Promise<void> {
+  /** Created in load(); throws before that instead of handing out undefined. */
+  get physics(): PhysicsWorld {
+    if (!this._physics) throw new Error('GrasslandScene.physics read before load()');
+    return this._physics;
+  }
+
+  async load(ctx: SceneContext): Promise<void> {
     // The sky dome covers the background; the clear colour is only a fallback and matches the fog.
     this.scene.background = HORIZON_COLOR.clone();
     this.scene.fog = new THREE.Fog(HORIZON_COLOR, RENDER.fogNear, RENDER.fogFar);
@@ -51,6 +61,7 @@ export class GrasslandScene implements GameScene {
 
     this.scene.add(new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity));
     const sun = createSunLight();
+    this.sun = sun;
     this.scene.add(sun, sun.target);
 
     this.scene.add(
@@ -62,10 +73,11 @@ export class GrasslandScene implements GameScene {
       ),
     );
 
-    this.physics = new PhysicsWorld();
+    const physics = new PhysicsWorld();
+    this._physics = physics;
     const samples = WORLD.terrainSegments + 1;
-    this.physics.addHeightfield(sampleHeightGrid(heightAt, WORLD.terrainSize, samples), samples, WORLD.terrainSize);
-    this.physics.addBoundaryWall(WORLD.wallRadius, 30);
+    physics.addHeightfield(sampleHeightGrid(heightAt, WORLD.terrainSize, samples), samples, WORLD.terrainSize);
+    physics.addBoundaryWall(WORLD.wallRadius, 30);
 
     this.grass = createGrassField({ heightAt, seed: WORLD.seed });
     this.scene.add(this.grass.object);
@@ -74,18 +86,21 @@ export class GrasslandScene implements GameScene {
     const castle = createCastlePlaceholder(heightAt);
     this.scene.add(castle.group);
     for (const c of castle.colliders) {
-      this.physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0, c.tiltX ?? 0);
+      physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0, c.tiltX ?? 0);
     }
 
     this.props = createProps(heightAt, WORLD.seed);
     this.scene.add(this.props.group);
     for (const c of this.props.colliders) {
-      if (c.kind === 'box') this.physics.addBox(c.center, c.halfExtents!, c.rotationY ?? 0);
-      else this.physics.addCylinder(c.center, c.radius!, c.halfHeight!);
+      if (c.kind === 'box') physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0);
+      else physics.addCylinder(c.center, c.radius, c.halfHeight);
     }
 
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
     this.grass.prefill(this.playerPosition);
+    followShadow(sun, this.playerPosition);
+
+    await precompile(ctx.renderer, this.scene, ctx.camera);
   }
 
   getSpawn(_spawnId?: string): SpawnPoint {
@@ -97,19 +112,14 @@ export class GrasslandScene implements GameScene {
     this.clouds?.update(dt);
     this.grass?.update(elapsed, this.playerPosition);
     this.props?.update(elapsed);
+    if (this.sun) followShadow(this.sun, this.playerPosition);
   }
 
   dispose(): void {
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
     this.props?.dispose();
-    this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) m.dispose();
-      }
-    });
-    this.physics?.dispose();
+    disposeObject3D(this.scene);
+    this._physics?.dispose();
   }
 }
