@@ -12,8 +12,11 @@ import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
 import { HORIZON_COLOR } from '../grassland/sky';
 import { createBackdrop } from './backdrop';
+import { createBedroom } from './bedroom';
 import { createHall, type RoomBuild } from './hall';
 import { INTERIOR_PALETTE, createLayout, type Layout, type RoomId, type ShellBox, type ShellGroup } from './layout';
+import { createStudy } from './study';
+import { createTerrace } from './terrace';
 
 const OUTLINE_BASE: Record<ShellGroup, number> = {
   hall: 0x5c4330,
@@ -157,6 +160,9 @@ export class InteriorScene implements GameScene {
 
     // Room furnishings, lights, colliders, and interactables
     this.mountRoom(createHall(layout), physics);
+    this.mountRoom(createStudy(layout), physics);
+    this.mountRoom(createBedroom(layout), physics);
+    this.mountRoom(createTerrace(layout), physics);
 
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
   }
