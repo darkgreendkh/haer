@@ -74,6 +74,17 @@ export class PhysicsWorld {
     }
   }
 
+  private syncBroadPhase(): void {
+    // Rapier's broad phase (used by ray casts) only learns about new colliders on step().
+    // Refresh it with a zero-length step so no body advances.
+    if (!this.dirty) return;
+    const dt = this.world.timestep;
+    this.world.timestep = 0;
+    this.world.step();
+    this.world.timestep = dt;
+    this.dirty = false;
+  }
+
   /**
    * Returns the y of the first surface hit by a downward ray, or null.
    * Static geometry and kinematic bodies (the walking castle) are hit; only the collider registered with
@@ -81,18 +92,23 @@ export class PhysicsWorld {
    * Never moves bodies: a pending kinematic translation stays pending.
    */
   castRayDown(x: number, z: number, fromY = 1000): number | null {
-    // Rapier's broad phase (used by ray casts) only learns about new colliders on step().
-    // Refresh it with a zero-length step so no body advances.
-    if (this.dirty) {
-      const dt = this.world.timestep;
-      this.world.timestep = 0;
-      this.world.step();
-      this.world.timestep = dt;
-      this.dirty = false;
-    }
+    this.syncBroadPhase();
     const ray = new RAPIER.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });
     const hit = this.world.castRay(ray, fromY + 1000, true, undefined, undefined, this.rayExclude ?? undefined);
     return hit ? fromY - hit.timeOfImpact : null;
+  }
+
+  /** Casts a ray from `origin` along `dir` up to `maxDist` metres, excluding the player collider. Returns hit distance or null. */
+  castRay(origin: THREE.Vector3Like, dir: THREE.Vector3Like, maxDist: number): number | null {
+    const len = Math.hypot(dir.x, dir.y, dir.z);
+    if (len < 1e-8 || maxDist <= 0) return null;
+    this.syncBroadPhase();
+    const ray = new RAPIER.Ray(
+      { x: origin.x, y: origin.y, z: origin.z },
+      { x: dir.x / len, y: dir.y / len, z: dir.z / len },
+    );
+    const hit = this.world.castRay(ray, maxDist, true, undefined, undefined, this.rayExclude ?? undefined);
+    return hit ? hit.timeOfImpact : null;
   }
 
   /** The collider castRayDown skips (PlayerController registers its capsule); null clears it. */

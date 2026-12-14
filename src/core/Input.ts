@@ -7,6 +7,7 @@ export class Input {
   private dx = 0;
   private dy = 0;
   private skipNextMove = false;
+  private interactPending = false;
   private lockCallbacks: Array<(locked: boolean) => void> = [];
 
   constructor(
@@ -17,6 +18,7 @@ export class Input {
     win.addEventListener('keyup', this.onKeyUp);
     win.addEventListener('blur', this.clearKeys);
     win.addEventListener('mousemove', this.onMouseMove);
+    win.addEventListener('mousedown', this.onMouseDown);
     document.addEventListener('visibilitychange', this.onVisibility);
     document.addEventListener('pointerlockchange', this.onLockChanged);
   }
@@ -54,6 +56,13 @@ export class Input {
     return d;
   }
 
+  /** True once per E keydown (repeats ignored) or left mousedown while pointer-locked. */
+  consumeInteract(): boolean {
+    const v = this.interactPending;
+    this.interactPending = false;
+    return v;
+  }
+
   onLockChange(cb: (locked: boolean) => void): void {
     this.lockCallbacks.push(cb);
   }
@@ -63,23 +72,33 @@ export class Input {
     this.win.removeEventListener('keyup', this.onKeyUp);
     this.win.removeEventListener('blur', this.clearKeys);
     this.win.removeEventListener('mousemove', this.onMouseMove);
+    this.win.removeEventListener('mousedown', this.onMouseDown);
     document.removeEventListener('visibilitychange', this.onVisibility);
     document.removeEventListener('pointerlockchange', this.onLockChanged);
     this.lockCallbacks = [];
     this.keys.clear();
+    this.interactPending = false;
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     this.keys.add(e.code);
+    if (e.code === 'KeyE' && !e.repeat) this.interactPending = true;
+  };
+  private readonly onMouseDown = (e: MouseEvent): void => {
+    if (e.button === 0 && this.locked) this.interactPending = true;
   };
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
   };
   private readonly clearKeys = (): void => {
     this.keys.clear();
+    this.interactPending = false;
   };
   private readonly onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') this.keys.clear();
+    if (document.visibilityState === 'hidden') {
+      this.keys.clear();
+      this.interactPending = false;
+    }
   };
   private readonly onMouseMove = (e: MouseEvent): void => {
     if (!this.locked) return;
@@ -97,7 +116,10 @@ export class Input {
     this.dx = 0;
     this.dy = 0;
     this.skipNextMove = locked;
-    if (!locked) this.keys.clear();
+    if (!locked) {
+      this.keys.clear();
+      this.interactPending = false;
+    }
     for (const cb of this.lockCallbacks) cb(locked);
   };
 }

@@ -66,3 +66,11 @@ export const CASTLE = {
    */
   kneelSkin: 0.1,
 };
+
+/** Crosshair interaction tuning: reach, physics occlusion slack, emissive highlight. */
+export const INTERACT = {
+  reach: 2.5,
+  occlusionSlack: 0.3,
+  highlightColor: 0xffe2a8,
+  highlightIntensity: 0.25,
+};

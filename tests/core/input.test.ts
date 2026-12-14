@@ -121,3 +121,23 @@ test('requestLock swallows a rejected requestPointerLock promise', async () => {
   expect(warn).toHaveBeenCalledTimes(1);
   warn.mockRestore();
 });
+
+test('consumeInteract fires once per E press and ignores key repeat', () => {
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', repeat: false }));
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', repeat: true }));
+  expect(input.consumeInteract()).toBe(true);
+  expect(input.consumeInteract()).toBe(false);
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', repeat: true }));
+  expect(input.consumeInteract()).toBe(false);
+});
+
+test('a left click counts only while the pointer is locked', () => {
+  window.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+  expect(input.consumeInteract()).toBe(false);
+  setLockElement(target);
+  window.dispatchEvent(new MouseEvent('mousedown', { button: 2 }));
+  expect(input.consumeInteract()).toBe(false);
+  window.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+  expect(input.consumeInteract()).toBe(true);
+  expect(input.consumeInteract()).toBe(false);
+});

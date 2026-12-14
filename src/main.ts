@@ -5,6 +5,7 @@ import type { FrameContext, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
+import { InteractionSystem } from './interact/InteractionSystem';
 import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { PostFX } from './render/PostFX';
@@ -25,6 +26,7 @@ async function boot(hud: Hud): Promise<void> {
   const fader = new DomFader(document.body);
   const player = new PlayerController(engine.camera);
   const postfx = new PostFX(engine.renderer, engine.camera);
+  const interaction = new InteractionSystem(hud);
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
   engine.onResize((w, h) => postfx.setSize(w, h));
 
@@ -49,6 +51,7 @@ async function boot(hud: Hud): Promise<void> {
     context,
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
+      interaction.clear();
       player.attach(scene.physics, spawn);
       if (params.debug) debugHooks.install(scene.debugHooks?.(player) ?? {});
       if (params.still) {
@@ -75,7 +78,10 @@ async function boot(hud: Hud): Promise<void> {
     hud.setCrosshairEnabled(false);
   } else {
     hud.setPaused(true);
-    input.onLockChange((locked) => hud.setPaused(!locked));
+    input.onLockChange((locked) => {
+      hud.setPaused(!locked);
+      if (!locked) interaction.clear();
+    });
     window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
   }
 
@@ -89,6 +95,15 @@ async function boot(hud: Hud): Promise<void> {
     frame.dt = dt;
     frame.elapsed = elapsed;
     cur.update(frame);
+    if (!params.still) {
+      interaction.update(
+        engine.camera,
+        cur.physics,
+        cur.interactables ?? [],
+        input.consumeInteract(),
+        input.locked && !manager.busy,
+      );
+    }
     postfx.setScene(cur.scene);
     if (debug) engine.renderer.info.reset();
     postfx.render();
