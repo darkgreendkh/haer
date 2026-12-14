@@ -40,6 +40,10 @@ const OFFSETS = [0, 0.5, 0.75, 0.25];
  * Four-legged wave gait. Call update() every frame with the hull's current hips/rests and the metres walked.
  * Contract: the consumer must NOT yaw the castle in place with distance = 0 (planted feet would be left
  * behind and drift out of reach); turning must happen while walking (distance > 0).
+ * Frozen-target rule: a swinging leg's landing spot tracks rest + stride/2 while walking. If walking stops
+ * mid-swing, that leg's target is frozen and the settle finishes the swing to the frozen spot (not the
+ * current rest), so the path stays continuous; if walking resumes first, the frozen target is kept until that
+ * swing lands. No new swing starts while stopped, so the other legs stay planted.
  */
 export class Gait {
   readonly feet: THREE.Vector3[];
@@ -48,7 +52,8 @@ export class Gait {
   private readonly progress = [0, 0, 0, 0];
   private readonly start: THREE.Vector3[];
   private readonly prevRest: THREE.Vector3[];
-  private readonly target = new THREE.Vector3();
+  private readonly target = [0, 1, 2, 3].map(() => new THREE.Vector3());
+  private readonly frozen = [false, false, false, false];
   private wasWalking = false;
 
   constructor(private readonly groundAt: (x: number, z: number) => number, initial: LegFrame[]) {
@@ -78,28 +83,24 @@ export class Gait {
         let frac = this.phase - OFFSETS[i];
         frac -= Math.floor(frac);
         const inSwing = frac < CASTLE.swingFraction;
-        this.computeTarget(i, rest, walking);
+        // Target tracks rest + stride/2 while walking. Stopping mid-swing freezes it for that swing.
+        if (this.swinging[i] && !walking) this.frozen[i] = true;
+        if (!this.frozen[i]) this.computeTarget(i, rest, walking);
+        const target = this.target[i];
         if (inSwing) {
           const sNow = frac / CASTLE.swingFraction;
           if (!this.swinging[i]) {
             this.swinging[i] = true; this.start[i].copy(foot);
             if (!this.wasWalking && sNow > 0) {
-              // resumed mid-window: re-base the lerp so the foot does not jump this frame
-              this.start[i].x = (foot.x - sNow * this.target.x) / (1 - sNow);
-              this.start[i].z = (foot.z - sNow * this.target.z) / (1 - sNow);
+              // resumed from standstill inside a window: re-base so the foot does not jump this frame
+              this.start[i].x = (foot.x - sNow * target.x) / (1 - sNow);
+              this.start[i].z = (foot.z - sNow * target.z) / (1 - sNow);
             }
-          }
-          else if (walking !== this.wasWalking && this.progress[i] < 1) {
-            // swing target changes between walking (rest + stride/2) and settling (rest):
-            // re-base so the foot continues smoothly from where it is
-            const sp = this.progress[i];
-            this.start[i].x = (foot.x - sp * this.target.x) / (1 - sp);
-            this.start[i].z = (foot.z - sp * this.target.z) / (1 - sp);
           }
           this.placeSwing(i, sNow);
         } else if (this.swinging[i]) {
           this.placeSwing(i, 1); // finish the swing exactly at the landing spot, on the ground
-          this.swinging[i] = false; this.progress[i] = 0;
+          this.swinging[i] = false; this.frozen[i] = false; this.progress[i] = 0;
         }
       }
       this.prevRest[i].copy(rest);
@@ -110,17 +111,18 @@ export class Gait {
   private placeSwing(i: number, s: number): void {
     const foot = this.feet[i];
     this.progress[i] = s;
-    foot.lerpVectors(this.start[i], this.target, s);
+    foot.lerpVectors(this.start[i], this.target[i], s);
     foot.y = this.groundAt(foot.x, foot.z) + CASTLE.swingHeight * Math.sin(Math.PI * s);
   }
 
   /** Landing spot: rest, pushed stride/2 ahead along this frame's rest displacement (none when not walking). */
   private computeTarget(i: number, rest: THREE.Vector3, walking: boolean): void {
-    this.target.set(rest.x, 0, rest.z);
+    const t = this.target[i];
+    t.set(rest.x, 0, rest.z);
     if (walking) {
       const dx = rest.x - this.prevRest[i].x, dz = rest.z - this.prevRest[i].z;
       const len = Math.hypot(dx, dz);
-      if (len > 1e-9) { this.target.x += dx / len * CASTLE.stride / 2; this.target.z += dz / len * CASTLE.stride / 2; }
+      if (len > 1e-9) { t.x += dx / len * CASTLE.stride / 2; t.z += dz / len * CASTLE.stride / 2; }
     }
   }
 }

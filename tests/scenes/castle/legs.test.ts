@@ -153,11 +153,11 @@ test('settles all feet after stopping', () => {
   w.gait.feet.forEach((f, i) => expect(f.distanceTo(before[i])).toBe(0));
 });
 
-function stopMidSwing(w: ReturnType<typeof walker>) {
+function stopMidSwing(w: ReturnType<typeof walker>, lo = 0.5, hi = 0.7) {
   let mid = false;
   for (let t = 0; t < 60 && !mid; t += 1 / 60) {
     w.step(CASTLE.walkSpeed);
-    mid = [0, 1, 2, 3].some((i) => w.gait.swingProgress(i) > 0.5 && w.gait.swingProgress(i) < 0.7);
+    mid = [0, 1, 2, 3].some((i) => w.gait.swingProgress(i) > lo && w.gait.swingProgress(i) < hi);
   }
   expect(mid).toBe(true);
 }
@@ -179,3 +179,23 @@ test('stopping mid-swing then resuming before settle completes does not pop', ()
   // stop for a few frames (settle not finished), then walk again
   expect(maxJump(w, 20, (n) => (n < 5 ? 0 : CASTLE.walkSpeed))).toBeLessThan(0.3);
 });
+
+for (const [lo, hi] of [[0.85, 0.95], [0.05, 0.15]]) {
+  test(`stop at swing progress ~${(lo + hi) / 2}: smooth settle, then planted and in reach`, () => {
+    const w = walker(); stopMidSwing(w, lo, hi);
+    expect(maxJump(w, 60, () => 0)).toBeLessThan(0.3);
+    expect(w.gait.allPlanted).toBe(true);
+    for (let i = 0; i < 4; i++) expect(w.gait.feet[i].distanceTo(w.legs()[i].hip)).toBeLessThanOrEqual(CASTLE.thighLength + CASTLE.shinLength);
+  });
+  test(`stop at swing progress ~${(lo + hi) / 2} then resume before settle completes: no pop, ends planted in reach`, () => {
+    const w = walker(); stopMidSwing(w, lo, hi);
+    expect(maxJump(w, 30, (n) => (n < 2 ? 0 : CASTLE.walkSpeed))).toBeLessThan(0.3);
+    const dt = 1 / 60;
+    for (let t = 0; t < 5; t += dt) {
+      w.step(CASTLE.walkSpeed);
+      for (let i = 0; i < 4; i++) expect(w.gait.feet[i].distanceTo(w.legs()[i].hip)).toBeLessThanOrEqual(CASTLE.thighLength + CASTLE.shinLength);
+    }
+    for (let t = 0; t < CASTLE.settleTime + 0.1; t += dt) w.step(0);
+    expect(w.gait.allPlanted).toBe(true);
+  });
+}
