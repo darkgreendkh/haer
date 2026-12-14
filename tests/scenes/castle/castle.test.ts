@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeAll, expect, test } from 'vitest';
 import { CASTLE, INTERIOR, PLAYER } from '../../../src/config';
+import { InteractionSystem } from '../../../src/interact/InteractionSystem';
 import { PhysicsWorld, initPhysics } from '../../../src/physics/PhysicsWorld';
 import { PlayerController } from '../../../src/player/PlayerController';
 import type { MoveInput } from '../../../src/player/movement';
@@ -322,5 +323,35 @@ test('the front door starts exactly one transition', () => {
 
   tick(c, INTERIOR.doorSwingTime + 0.2, c.porchSpawn()!.position);
   expect(enterCount).toBe(1);
+  c.dispose();
+});
+
+test('standing in open air beside the porch does not freeze kneeling', () => {
+  const c = makeCastle({ routeS: 0, docked: false });
+  // Hull-local (4.5, 0, -11.0): beside the narrower porch, under open sky (not under the hull barrel or porch)
+  const p = castleRoute.pointAt(0);
+  const yaw = castleRoute.yawAt(0);
+  const besidePorch = new THREE.Vector3(4.5, 0, -11.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(p);
+  tick(c, 10, besidePorch);
+  expect(c.mode).toBe('docked');
+  c.dispose();
+});
+
+test('the front door is reachable from the entire porch including the top of the stairs', () => {
+  const c = makeCastle({ routeS: 0, docked: true });
+  tick(c, 0.1, c.porchSpawn()!.position);
+  c.object.updateMatrixWorld(true);
+  const root = c.object.children[0];
+  const cam = new THREE.PerspectiveCamera(70, 1.5, 0.1, 1000);
+  const sys = new InteractionSystem({ setPrompt: () => {} });
+
+  // Top of the stairs (porch front edge z = -12.2) looking straight at the door
+  const topStairsFeet = new THREE.Vector3(0, 0, -12.2).applyMatrix4(root.matrixWorld);
+  cam.position.set(topStairsFeet.x, topStairsFeet.y + PLAYER.eyeHeight, topStairsFeet.z);
+  cam.lookAt(c.doorPosition);
+  cam.updateMatrixWorld(true);
+
+  const picked = sys.update(cam, phys(c), [c.door], false, true);
+  expect(picked).toBe(c.door);
   c.dispose();
 });

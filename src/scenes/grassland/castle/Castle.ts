@@ -75,11 +75,12 @@ export class Castle {
   private prevCrouch: number;
   private readonly porchFrontZ: number;
   /**
-   * Kneel-pause zone, hull-local x/z: the box around every below-deck part (barrel, sockets, brackets, bay, porch,
-   * railings) grown by the player's capsule radius plus CASTLE.kneelSkin, front edge clipped at
-   * porchFrontZ - capsuleRadius (the stair landing is handled by the stair deferral instead).
+   * Kneel-pause zone, hull-local x/z: per-part boxes around every below-deck part (barrel, sockets, brackets, bay,
+   * porch, railings) grown by the player's capsule radius plus CASTLE.kneelSkin, front edges clipped at
+   * porchFrontZ - capsuleRadius (so open sky beside the narrower porch never freezes kneeling, and the stair landing
+   * is handled by the stair deferral instead).
    */
-  private readonly footprint = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  private readonly footprint: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
 
   private readonly legs: LegFrame[] = [];
   private readonly knees = [0, 1, 2, 3].map(() => new THREE.Vector3());
@@ -110,18 +111,23 @@ export class Castle {
     this.emitters = this.chimneys.map(() => new THREE.Vector3());
     const barrel = this.bp.parts[BARREL_PART];
     if (barrel?.kind !== 'hull' || barrel.shape !== 'cylinder') throw new Error('blueprint barrel is not parts[BARREL_PART]');
-    const fp = this.footprint;
+    const grow = PLAYER.capsuleRadius + CASTLE.kneelSkin;
+    const minFrontZ = this.porchFrontZ - PLAYER.capsuleRadius;
     for (const p of this.bp.parts) {
       if (p.position[1] - p.size[1] / 2 >= CASTLE.hullHeight) continue; // on the deck
       // Exact x/z extents of the box turned by rotationY.
       const c = Math.abs(Math.cos(p.rotationY)), sn = Math.abs(Math.sin(p.rotationY));
       const hx = (c * p.size[0] + sn * p.size[2]) / 2, hz = (sn * p.size[0] + c * p.size[2]) / 2;
-      fp.minX = Math.min(fp.minX, p.position[0] - hx); fp.maxX = Math.max(fp.maxX, p.position[0] + hx);
-      fp.minZ = Math.min(fp.minZ, p.position[2] - hz); fp.maxZ = Math.max(fp.maxZ, p.position[2] + hz);
+      const minZ = Math.max(p.position[2] - hz - grow, minFrontZ);
+      const maxZ = p.position[2] + hz + grow;
+      if (minZ >= maxZ) continue;
+      this.footprint.push({
+        minX: p.position[0] - hx - grow,
+        maxX: p.position[0] + hx + grow,
+        minZ,
+        maxZ,
+      });
     }
-    const grow = PLAYER.capsuleRadius + CASTLE.kneelSkin;
-    fp.minX -= grow; fp.maxX += grow; fp.maxZ += grow;
-    fp.minZ = Math.max(fp.minZ - grow, this.porchFrontZ - PLAYER.capsuleRadius);
 
     this.brain = new CastleBrain(state.docked);
     this.out = this.brain.output;
@@ -144,6 +150,7 @@ export class Castle {
 
     this.door = {
       object: this.model.doorLeaf,
+      reach: 3.6,
       prompt: () => (this.out.mode === 'docked' && !this.doorTriggered ? '进入城堡' : null),
       interact: () => {
         if (this.out.mode !== 'docked' || this.doorTriggered) return;
@@ -414,8 +421,12 @@ export class Castle {
 
   private playerUnderHull(player: THREE.Vector3): boolean {
     if (player.y >= this.pos.y - 0.1) return false; // on the porch or above
-    const l = this.toLocal(player), fp = this.footprint;
-    return l.x > fp.minX && l.x < fp.maxX && l.z > fp.minZ && l.z < fp.maxZ;
+    const l = this.toLocal(player);
+    for (let i = 0; i < this.footprint.length; i++) {
+      const fp = this.footprint[i];
+      if (l.x > fp.minX && l.x < fp.maxX && l.z > fp.minZ && l.z < fp.maxZ) return true;
+    }
+    return false;
   }
 
   /** True while the player's capsule overlaps the stair flight's footprint below porch height. */
