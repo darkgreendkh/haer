@@ -4,7 +4,7 @@ import { Spinner, Swing } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
 import type { RoomBuild } from './hall';
 import type { Box, Layout } from './layout';
-import { PieceCollector } from './meshUtil';
+import { PieceCollector } from '../../render/meshUtil';
 
 export function createTerrace(layout: Layout): RoomBuild {
   const group = new THREE.Group();

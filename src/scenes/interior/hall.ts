@@ -4,7 +4,7 @@ import { Swing, Toggle } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
 import type { Box, Layout } from './layout';
 import { WORLD_DIAL, magicDoorState } from './magicDoorState';
-import { PieceCollector, ownedMesh } from './meshUtil';
+import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 
 export const FIRE = {
   maxLevel: 3,
@@ -107,7 +107,17 @@ function createFlameMesh(): { mesh: THREE.Mesh; uniforms: { uTime: { value: numb
   return { mesh, uniforms };
 }
 
-export function createHall(_layout: Layout): RoomBuild {
+export interface HallDoorHandle {
+  isOpen(): boolean;
+  worldReady(): boolean;
+}
+
+const DEFAULT_DOOR_HANDLE: HallDoorHandle = {
+  isOpen: () => false,
+  worldReady: () => true,
+};
+
+export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_HANDLE): RoomBuild {
   const group = new THREE.Group();
   group.name = 'room-hall';
   const interactables: Interactable[] = [];
@@ -178,11 +188,10 @@ export function createHall(_layout: Layout): RoomBuild {
   stat.cyl(0.24, 0.19, 0.32, WICKER, -5.05, 0.16, 4.42, 10);
   colliders.push({ center: [-6.65, 0.46, 3.6], size: [0.75, 0.92, 1.88] });
 
-  // Closed Magic Door with brass frame on the east wall (x = 6.92, z = -0.3)
-  stat.box(0.14, 2.4, 1.32, DARK_WOOD, 6.94, 1.2, -0.3); // door leaf (closed in Plan 3)
-  stat.box(0.22, 2.55, 0.18, BRASS, 6.92, 1.275, -1.02); // north frame
-  stat.box(0.22, 2.55, 0.18, BRASS, 6.92, 1.275, 0.42); // south frame
-  stat.box(0.24, 0.24, 1.66, BRASS, 6.91, 2.52, -0.3); // lintel frame
+  // Magic Door brass outer trim & dial backing plaque on the east wall (leaf lives in PortalDoor)
+  stat.box(0.18, 2.55, 0.18, BRASS, 6.90, 1.275, -1.05); // north frame
+  stat.box(0.18, 2.55, 0.18, BRASS, 6.90, 1.275, 0.45); // south frame
+  stat.box(0.20, 0.24, 1.68, BRASS, 6.90, 2.52, -0.3); // lintel frame
   stat.box(0.18, 0.46, 0.46, DARK_WOOD, 6.92, 1.35, 0.9); // dial backing plaque
 
   // Dining table on east-south side (center x = 3.2, z = 1.4; clear of central aisle x = 0)
@@ -221,12 +230,23 @@ export function createHall(_layout: Layout): RoomBuild {
 
   group.add(stat.build('hall-static', 0x473222));
 
-  // Magic door lintel gem (changes colour to match WORLD_DIAL[magicDoorState.dial])
-  const gemMat = new THREE.MeshBasicMaterial({ color: WORLD_DIAL[magicDoorState.dial].color });
+  // Magic door lintel gem (changes colour to match WORLD_DIAL[magicDoorState.dial]; pulses while preparing)
+  const gemBaseColor = new THREE.Color(WORLD_DIAL[magicDoorState.dial].color);
+  const gemMat = new THREE.MeshBasicMaterial({ color: gemBaseColor.clone() });
   const gemMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), gemMat);
   gemMesh.name = 'magic-door-gem';
   gemMesh.position.set(6.8, 2.52, -0.3);
   group.add(gemMesh);
+
+  updaters.push((_dt, elapsed) => {
+    gemBaseColor.setHex(WORLD_DIAL[magicDoorState.dial].color);
+    if (door.worldReady()) {
+      gemMat.color.copy(gemBaseColor);
+    } else {
+      const pulse = 0.8 + 0.2 * Math.sin((elapsed / 1.5) * Math.PI * 2);
+      gemMat.color.copy(gemBaseColor).multiplyScalar(pulse);
+    }
+  });
 
   // ============================================================================
   // 2. INTERACTABLE 1: FIREPLACE (MAGICAL FLAME + LOGS + POINT LIGHT)
@@ -310,10 +330,12 @@ export function createHall(_layout: Layout): RoomBuild {
 
   interactables.push({
     object: dialGroup,
-    prompt: () => '转动转盘',
+    prompt: () => (door.isOpen() ? '先关上门' : '转动转盘'),
     interact: () => {
+      if (door.isOpen()) return;
       magicDoorState.dial = (magicDoorState.dial + 1) % WORLD_DIAL.length;
-      gemMat.color.setHex(WORLD_DIAL[magicDoorState.dial].color);
+      gemBaseColor.setHex(WORLD_DIAL[magicDoorState.dial].color);
+      gemMat.color.copy(gemBaseColor);
       dialFrom = dialAngle;
       dialTarget += Math.PI / 2;
       dialProgress = 0;

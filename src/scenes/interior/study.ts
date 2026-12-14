@@ -4,7 +4,7 @@ import { Spinner, Toggle } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
 import type { RoomBuild } from './hall';
 import type { Box, Layout } from './layout';
-import { PieceCollector, ownedMesh } from './meshUtil';
+import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 
 const LAMP_INTENSITY = 7.0;
 

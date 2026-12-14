@@ -200,3 +200,33 @@ test('dispose frees geometries, materials and the physics world', async () => {
   if (lightSpy) expect(lightSpy).toHaveBeenCalled();
   expect(phys.disposed).toBe(true);
 });
+
+test('the magic-door spawn faces into the hall and stands on the floor', async () => {
+  const scene = new InteriorScene();
+  await scene.load(makeCtx());
+  const spawn = scene.getSpawn('magic-door');
+  expect(spawn.yaw).toBeCloseTo(Math.PI / 2, 6);
+
+  const player = new PlayerController(camera);
+  player.attach(scene.physics, spawn);
+  const dt = 1 / 60;
+  for (let i = 0; i < 120; i++) {
+    player.update(dt, { forward: 0, right: 0, run: false, jump: false }, { dx: 0, dy: 0 }, true);
+    scene.physics.step(dt);
+  }
+  expect(Math.abs(player.position.y)).toBeLessThan(0.05);
+  expect(Math.hypot(player.position.x - spawn.position.x, player.position.z - spawn.position.z)).toBeLessThan(0.05);
+
+  player.detach();
+  scene.dispose();
+});
+
+test('load yields between stages', async () => {
+  let yields = 0;
+  const ctx = makeCtx();
+  ctx.yieldFrame = async () => { yields++; };
+  const scene = new InteriorScene();
+  await scene.load(ctx);
+  expect(yields).toBeGreaterThanOrEqual(6);
+  scene.dispose();
+});

@@ -1,4 +1,4 @@
-import { INTERIOR } from '../../config';
+import { INTERIOR, PORTAL } from '../../config';
 
 export type RoomId = 'hall' | 'study' | 'bedroom' | 'terrace';
 export type ShellGroup = RoomId | 'exterior';
@@ -24,6 +24,7 @@ export interface Layout {
   /** Waypoints from the front-door spawn to each room centre (used by the walk test and __goRoom). */
   paths: Record<RoomId, Array<[number, number, number]>>;
   frontDoor: { position: [number, number, number]; yaw: number };
+  magicDoor: { position: [number, number, number]; rotY: number };
   windows: Box[];
 }
 
@@ -53,6 +54,7 @@ interface Opening {
   y0: number;
   y1: number;
   kind: 'door' | 'window';
+  noTrim?: boolean;
 }
 
 const WALL_T = 0.3;
@@ -165,9 +167,11 @@ export function createLayout(): Layout {
       const trim = 0.09;
       const trimX0 = x0 - 0.03;
       const trimX1 = x1 + 0.03;
-      addShell(trimX0, trimX1, op.y0, op.y1, op.from, op.from + trim, INTERIOR_PALETTE.trimWood, group, false);
-      addShell(trimX0, trimX1, op.y0, op.y1, op.to - trim, op.to, INTERIOR_PALETTE.trimWood, group, false);
-      addShell(trimX0, trimX1, op.y1 - trim, op.y1, op.from, op.to, INTERIOR_PALETTE.trimWood, group, false);
+      if (!op.noTrim) {
+        addShell(trimX0, trimX1, op.y0, op.y1, op.from, op.from + trim, INTERIOR_PALETTE.trimWood, group, false);
+        addShell(trimX0, trimX1, op.y0, op.y1, op.to - trim, op.to, INTERIOR_PALETTE.trimWood, group, false);
+        addShell(trimX0, trimX1, op.y1 - trim, op.y1, op.from, op.to, INTERIOR_PALETTE.trimWood, group, false);
+      }
       if (op.kind === 'window') {
         addShell(trimX0 - 0.04, trimX1 + 0.04, op.y0, op.y0 + trim, op.from - 0.05, op.to + 0.05, INTERIOR_PALETTE.trimWood, group, false);
         const mz = (op.from + op.to) / 2;
@@ -283,10 +287,24 @@ export function createLayout(): Layout {
     { from: -3.8, to: -1.8, y0: 1.3, y1: 3.4, kind: 'window' },
   ], INTERIOR_PALETTE.plasterHall, 'hall');
 
-  // East wall (+X = 7..7.3) with south window; north-mid solid for magic door & dial
+  // East wall (+X = 7..7.3) with magic door opening (z = -0.96..0.36) and south window
+  const magicDoorZ = -0.3;
+  const mdHalfW = PORTAL.doorWidth / 2;
+  const mdZ0 = magicDoorZ - mdHalfW; // -0.96
+  const mdZ1 = magicDoorZ + mdHalfW; // 0.36
   addWallAlongZ(H_W, H_W + WALL_T, 0, H_H, -H_D, H_D, [
+    { from: mdZ0, to: mdZ1, y0: 0, y1: PORTAL.doorHeight, kind: 'door', noTrim: true },
     { from: 1.8, to: 3.8, y0: 1.3, y1: 3.4, kind: 'window' },
   ], INTERIOR_PALETTE.plasterHall, 'hall');
+
+  // Vestibule colliders behind the magic door (x = 7.3..7.3 + vestibuleDepth)
+  const vestX0 = H_W + WALL_T;
+  const vestX1 = vestX0 + PORTAL.vestibuleDepth;
+  const vestPad = 0.2;
+  addCollider(vestX0, vestX1 + vestPad, -SLAB, 0, mdZ0 - vestPad, mdZ1 + vestPad); // floor
+  addCollider(vestX0, vestX1, 0, PORTAL.doorHeight, mdZ0 - vestPad, mdZ0); // north side
+  addCollider(vestX0, vestX1, 0, PORTAL.doorHeight, mdZ1, mdZ1 + vestPad); // south side
+  addCollider(vestX1, vestX1 + vestPad, 0, PORTAL.doorHeight, mdZ0 - vestPad, mdZ1 + vestPad); // back wall
 
   // Exposed dark timber ceiling beams across the hall (visual only, well above head)
   for (const bx of [-4.5, -1.5, 1.5, 4.5]) {
@@ -493,6 +511,7 @@ export function createLayout(): Layout {
     rooms,
     paths,
     frontDoor: { position: [0, 0, H_D], yaw: 0 },
+    magicDoor: { position: [H_W + WALL_T, 0, magicDoorZ], rotY: Math.PI / 2 },
     windows,
   };
 }

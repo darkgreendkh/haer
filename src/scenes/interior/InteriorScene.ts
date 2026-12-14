@@ -6,6 +6,7 @@ import type { Interactable } from '../../interact/Interactable';
 import { Toggle } from '../../interact/behaviours';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { PlayerController } from '../../player/PlayerController';
+import type { Portal } from '../../portal/Portal';
 import { disposeObject3D } from '../../render/dispose';
 import { addOutline } from '../../render/outline';
 import { createPaintedMaterial } from '../../render/painted';
@@ -15,6 +16,8 @@ import { createBackdrop } from './backdrop';
 import { createBedroom } from './bedroom';
 import { createHall, type RoomBuild } from './hall';
 import { INTERIOR_PALETTE, createLayout, type Layout, type RoomId, type ShellBox, type ShellGroup } from './layout';
+import { createMagicDoor } from './magicDoor';
+import { WORLD_DIAL, magicDoorState } from './magicDoorState';
 import { createStudy } from './study';
 import { createTerrace } from './terrace';
 
@@ -69,7 +72,8 @@ export class InteriorScene implements GameScene {
   private _layout?: Layout;
   private backdrop?: ReturnType<typeof createBackdrop>;
   private readonly _interactables: Interactable[] = [];
-  private readonly updaters: Array<(dt: number, elapsed: number) => void> = [];
+  private readonly _portals: Portal[] = [];
+  private readonly updaters: Array<(dt: number, elapsed: number, player: THREE.Vector3) => void> = [];
   private readonly disposers: Array<() => void> = [];
 
   get physics(): PhysicsWorld {
@@ -79,6 +83,10 @@ export class InteriorScene implements GameScene {
 
   get interactables(): readonly Interactable[] {
     return this._interactables;
+  }
+
+  get portals(): readonly Portal[] {
+    return this._portals;
   }
 
   /** Rooms add their interactables through this during load. */
@@ -142,6 +150,7 @@ export class InteriorScene implements GameScene {
       addOutline(mesh, new THREE.Color(OUTLINE_BASE[groupKey]));
       this.scene.add(mesh);
     }
+    await ctx.yieldFrame();
 
     // Rapier static colliders for floors, walls, stair ramps, window blockers, terrace guards
     const physics = new PhysicsWorld();
@@ -155,14 +164,34 @@ export class InteriorScene implements GameScene {
       );
     }
 
-    // Inside front door (hinged at its left edge; swings open and exits to grassland porch)
+    // Inside front door & magic portal door
     this.setupFrontDoor(layout, ctx);
+    const magic = createMagicDoor(layout, ctx, physics);
+    this.scene.add(magic.door.group);
+    this.addInteractable(magic.door.interactable);
+    this._portals.push(magic.door);
+    this.updaters.push((dt, _elapsed, player) => magic.update(dt, player));
+    this.disposers.push(() => magic.dispose());
+    await ctx.yieldFrame();
 
-    // Room furnishings, lights, colliders, and interactables
-    this.mountRoom(createHall(layout), physics);
+    // Room furnishings, lights, colliders, and interactables (yield between rooms)
+    this.mountRoom(
+      createHall(layout, {
+        isOpen: () => magic.door.isOpen,
+        worldReady: () => {
+          const id = WORLD_DIAL[magicDoorState.dial].id;
+          return !ctx.has(id) || ctx.isReady(id);
+        },
+      }),
+      physics,
+    );
+    await ctx.yieldFrame();
     this.mountRoom(createStudy(layout), physics);
+    await ctx.yieldFrame();
     this.mountRoom(createBedroom(layout), physics);
+    await ctx.yieldFrame();
     this.mountRoom(createTerrace(layout), physics);
+    await ctx.yieldFrame();
 
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
   }
@@ -234,7 +263,14 @@ export class InteriorScene implements GameScene {
     });
   }
 
-  getSpawn(_spawnId?: string): SpawnPoint {
+  getSpawn(spawnId?: string): SpawnPoint {
+    if (spawnId === 'magic-door') {
+      const md = this._layout?.magicDoor ?? { position: [7.3, 0, -0.3] as [number, number, number], rotY: Math.PI / 2 };
+      return {
+        position: new THREE.Vector3(md.position[0] - 1.5, md.position[1], md.position[2]),
+        yaw: Math.PI / 2,
+      };
+    }
     const fd = this._layout?.frontDoor ?? { position: [0, 0, INTERIOR.hall.depth / 2] as [number, number, number], yaw: 0 };
     return {
       position: new THREE.Vector3(fd.position[0], fd.position[1], fd.position[2] - 1.5),
@@ -265,7 +301,7 @@ export class InteriorScene implements GameScene {
 
   update(frame: FrameContext): void {
     for (let i = 0; i < this.updaters.length; i++) {
-      this.updaters[i](frame.dt, frame.elapsed);
+      this.updaters[i](frame.dt, frame.elapsed, frame.player);
     }
   }
 
@@ -274,6 +310,7 @@ export class InteriorScene implements GameScene {
     this.disposers.length = 0;
     this.updaters.length = 0;
     this._interactables.length = 0;
+    this._portals.length = 0;
     this.backdrop?.dispose();
     this.backdrop = undefined;
     disposeObject3D(this.scene);
