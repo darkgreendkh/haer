@@ -24,6 +24,10 @@ export class SceneManager {
     this.factories.set(id, factory);
   }
 
+  has(id: string): boolean {
+    return this.factories.has(id);
+  }
+
   get current(): GameScene | null { return this._current; }
   get busy(): boolean { return this._busy; }
 
@@ -43,7 +47,7 @@ export class SceneManager {
         old.dispose();
       }
       next = factory();
-      await next.load(context);
+      await next.load(context, spawnId);
       this._current = next;
       onEnter(next, next.getSpawn(spawnId));
       await fader.in(FADE_MS);

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { LIGHTING, RENDER, WORLD } from '../../config';
-import type { GameScene, SceneContext, SpawnPoint } from '../../core/GameScene';
+import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
+import type { PlayerController } from '../../player/PlayerController';
 import { disposeObject3D } from '../../render/dispose';
 import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
 import { followShadow } from '../../render/shadowFollow';
+import { stillCameraPose } from '../../ui/still';
 import { Castle } from './castle/Castle';
 import { createClouds } from './clouds';
 import { type GrassField, createGrassField } from './grass';
@@ -38,8 +40,6 @@ export class GrasslandScene implements GameScene {
   readonly scene = new THREE.Scene();
   private _physics?: PhysicsWorld;
   private sun?: THREE.DirectionalLight;
-  /** Player feet position; main.ts copies it in before each update(). */
-  readonly playerPosition = new THREE.Vector3();
   private sky?: ReturnType<typeof createSky>;
   private clouds?: ReturnType<typeof createClouds>;
   private grass?: GrassField;
@@ -52,7 +52,7 @@ export class GrasslandScene implements GameScene {
     return this._physics;
   }
 
-  async load(ctx: SceneContext): Promise<void> {
+  async load(ctx: SceneContext, spawnId?: string): Promise<void> {
     // The sky dome covers the background; the clear colour is only a fallback and matches the fog.
     this.scene.background = HORIZON_COLOR.clone();
     this.scene.fog = new THREE.Fog(HORIZON_COLOR, RENDER.fogNear, RENDER.fogFar);
@@ -82,7 +82,6 @@ export class GrasslandScene implements GameScene {
 
     this.grass = createGrassField({ heightAt, seed: WORLD.seed });
     this.scene.add(this.grass.object);
-    this.playerPosition.copy(this.getSpawn().position);
 
     // Walks castleRoute; its root must stay at the scene root with an identity transform.
     this._castle = new Castle(physics, heightAt);
@@ -96,8 +95,9 @@ export class GrasslandScene implements GameScene {
     }
 
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
-    this.grass.prefill(this.playerPosition);
-    followShadow(sun, this.playerPosition);
+    const spawnPos = this.getSpawn(spawnId).position;
+    this.grass.prefill(spawnPos);
+    followShadow(sun, spawnPos);
 
     await precompile(ctx.renderer, this.scene, ctx.camera);
   }
@@ -109,13 +109,32 @@ export class GrasslandScene implements GameScene {
     return { position: new THREE.Vector3(0, heightAt(0, 0), 0), yaw: 0 };
   }
 
-  update(dt: number, elapsed: number): void {
-    this.sky?.update(elapsed);
-    this.clouds?.update(dt);
-    this.grass?.update(elapsed, this.playerPosition);
-    this.props?.update(elapsed);
-    this._castle?.update(dt, elapsed, this.playerPosition);
-    if (this.sun) followShadow(this.sun, this.playerPosition);
+  stillPose(): StillPose {
+    const pose = stillCameraPose(heightAt);
+    return { eye: pose.position, target: pose.target, feet: pose.feet };
+  }
+
+  debugHooks(player: PlayerController): Record<string, unknown> {
+    const castle = this._castle;
+    return {
+      __castle: castle,
+      __player: player,
+      __teleport: (x: number, z: number, yaw = 0) => player.teleport(new THREE.Vector3(x, heightAt(x, z), z), yaw),
+      __toCastle: () => {
+        const exit = castle?.exitSpawn();
+        if (exit) player.teleport(exit.position, exit.yaw);
+        return exit ?? null;
+      },
+    };
+  }
+
+  update(frame: FrameContext): void {
+    this.sky?.update(frame.elapsed);
+    this.clouds?.update(frame.dt);
+    this.grass?.update(frame.elapsed, frame.player);
+    this.props?.update(frame.elapsed);
+    this._castle?.update(frame.dt, frame.elapsed, frame.player);
+    if (this.sun) followShadow(this.sun, frame.player);
   }
 
   dispose(): void {

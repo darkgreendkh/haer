@@ -103,4 +103,30 @@ describe('SceneManager', () => {
     await mgr.goTo('a');
     expect(log).toEqual(['load:a', 'enter:a', 'in']);
   });
+
+  test('goTo passes the spawn id to load and to getSpawn', async () => {
+    const loadSpawnIds: Array<string | undefined> = [];
+    const getSpawnIds: Array<string | undefined> = [];
+    const scene: GameScene = {
+      id: 'a',
+      scene: new THREE.Scene(),
+      physics: {} as GameScene['physics'],
+      load: async (_ctx, spawnId) => { loadSpawnIds.push(spawnId); },
+      getSpawn: (spawnId) => {
+        getSpawnIds.push(spawnId);
+        return { position: new THREE.Vector3(), yaw: 0 };
+      },
+      update: () => {},
+      dispose: () => {},
+    };
+    const mgr = new SceneManager({
+      fader: { out: async () => {}, in: async () => {}, showMessage: () => {} },
+      context: {} as SceneContext,
+      onEnter: () => {},
+    });
+    mgr.register('a', () => scene);
+    await mgr.goTo('a', 'castle-exit');
+    expect(loadSpawnIds).toEqual(['castle-exit']);
+    expect(getSpawnIds).toEqual(['castle-exit']);
+  });
 });
