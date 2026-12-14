@@ -124,6 +124,9 @@ const CENTRE_SLOT = 4;
 const TOWER_BACK = [6, 8];
 const TOWER_OTHER = [0, 2, 3, 5];
 
+/** Index in Blueprint.parts of the hull barrel (always added first; other 'hull' cylinders are hip sockets). */
+export const BARREL_PART = 0;
+
 export function createBlueprint(seed: number): Blueprint {
   const rand = mulberry32(seed);
   const rr = (a: number, b: number) => a + (b - a) * rand();
@@ -135,6 +138,7 @@ export function createBlueprint(seed: number): Blueprint {
     parts.push({ kind, shape, position, size, rotationY, color });
 
   // ---- Hull: barrel body, hip sockets with brackets, entry bay, door, porch and railings. ----
+  // The barrel must stay parts[BARREL_PART].
   add('hull', 'cylinder', [0, HULL_H / 2, 0], [HULL_W, HULL_H, HULL_L], PALETTE.hullWood);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const hx = sx * CASTLE.hipX, hz = sz * CASTLE.hipZ;

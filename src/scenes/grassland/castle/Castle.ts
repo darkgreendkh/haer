@@ -1,28 +1,22 @@
 import * as THREE from 'three';
 import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
-import { CASTLE } from '../../../config';
+import { CASTLE, PLAYER } from '../../../config';
 import type { SpawnPoint } from '../../../core/GameScene';
 import type { PhysicsWorld } from '../../../physics/PhysicsWorld';
 import type { HeightFn } from '../terrain';
-import { type Blueprint, createBlueprint } from './blueprint';
+import { BARREL_PART, type Blueprint, createBlueprint } from './blueprint';
 import { type BrainOutput, CastleBrain, type CastleMode } from './brain';
 import { castleState } from './castleState';
 import { Gait, type LegFrame, solveTwoBone } from './legs';
-import { type CastleModel, HULL_EXP, createCastleModel, hullProfile } from './model';
+import { type CastleModel, FOOT_COLLIDER, HULL_EXP, createCastleModel, hullProfile } from './model';
 import { castleRoute } from './route';
 import { type Steam, createSteam } from './steam';
 
 /** Leg index -> hull-local side signs (x: left -1 / right +1, z: front -1 / hind +1). 0 LF, 1 RF, 2 LH, 3 RH. */
 const LEG_SX = [-1, 1, -1, 1];
 const LEG_SZ = [-1, -1, 1, 1];
-/** Knees bulge outward (hull-local +-X) and a little up. */
-const BEND_UP = 0.4;
 const WIND = new THREE.Vector3(0.6, 0, 0.2);
-const STEAM_PUFFS = 60;
 const TILT_MAX = THREE.MathUtils.degToRad(CASTLE.bodyTiltMaxDeg);
-/** Foot pad collider: an upright cylinder covering the drum and dome (model foot: radius 1.05, dome top 0.9 m). */
-const FOOT_RADIUS = 1.0;
-const FOOT_HALF_HEIGHT = 0.45;
 /** Stair boxes reach this far below the bottom of the flight, so sloped ground never shows a gap under them. */
 const STAIR_SKIRT = 0.3;
 /** Exit spawn: this far in front of the bottom step. */
@@ -44,6 +38,7 @@ const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 const _hint = new THREE.Vector3();
 const _ground = [0, 0, 0, 0];
+const _local = { x: 0, z: 0 };
 
 /**
  * The walking castle: a CastleBrain drives speed, crouch and stairs; the hull follows castleRoute; four IK legs
@@ -61,7 +56,7 @@ export class Castle {
   private readonly steam: Steam;
   private readonly brain: CastleBrain;
   private readonly gait: Gait;
-  private out: BrainOutput;
+  private out: Readonly<BrainOutput>;
   private readonly state: { routeS: number; docked: boolean };
 
   private readonly root: THREE.Group;
@@ -71,6 +66,8 @@ export class Castle {
   private levelY = 0;
   private prevCrouch: number;
   private readonly porchFrontZ: number;
+  /** Hull-local x/z box of everything below the deck (barrel, bay, porch, railings), grown by kneelClearance. */
+  private readonly footprint = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
 
   private readonly legs: LegFrame[] = [];
   private readonly knees = [0, 1, 2, 3].map(() => new THREE.Vector3());
@@ -91,7 +88,7 @@ export class Castle {
     this.root = this.model.root;
     this.object.add(this.root);
     for (const l of this.model.legs) this.object.add(l.thigh, l.shin, l.foot);
-    this.steam = createSteam(STEAM_PUFFS, CASTLE.seed);
+    this.steam = createSteam(CASTLE.steamPuffs, CASTLE.seed);
     this.object.add(this.steam.object);
 
     const porch = this.bp.parts.find((p) => p.kind === 'porch');
@@ -99,6 +96,18 @@ export class Castle {
     this.porchFrontZ = porch.position[2] - porch.size[2] / 2;
     this.chimneys = this.bp.chimneyTops.map((t) => new THREE.Vector3(...t));
     this.emitters = this.chimneys.map(() => new THREE.Vector3());
+    const barrel = this.bp.parts[BARREL_PART];
+    if (barrel?.kind !== 'hull' || barrel.shape !== 'cylinder') throw new Error('blueprint barrel is not parts[BARREL_PART]');
+    const fp = this.footprint;
+    for (const p of this.bp.parts) {
+      if (p.position[1] - p.size[1] / 2 >= CASTLE.hullHeight) continue; // on the deck
+      const r = p.rotationY ? Math.max(p.size[0], p.size[2]) / 2 : 0;
+      const hx = r || p.size[0] / 2, hz = r || p.size[2] / 2;
+      fp.minX = Math.min(fp.minX, p.position[0] - hx); fp.maxX = Math.max(fp.maxX, p.position[0] + hx);
+      fp.minZ = Math.min(fp.minZ, p.position[2] - hz); fp.maxZ = Math.max(fp.maxZ, p.position[2] + hz);
+    }
+    fp.minX -= CASTLE.kneelClearance; fp.maxX += CASTLE.kneelClearance;
+    fp.minZ -= CASTLE.kneelClearance; fp.maxZ += CASTLE.kneelClearance;
 
     this.brain = new CastleBrain(state.docked);
     this.out = this.brain.output;
@@ -116,7 +125,7 @@ export class Castle {
     this.buildHullColliders();
     for (let i = 0; i < 4; i++) this.legBodies.push(this.buildLegBodies());
     this.syncLegBodies(true);
-    this.syncStairColliders();
+    this.syncStairColliders(null); // P1: a castle restored docked has its stairs at once
     this.updateEmitters();
   }
 
@@ -140,7 +149,10 @@ export class Castle {
     return new THREE.Vector3(...this.bp.door).applyMatrix4(this.root.matrix);
   }
 
-  /** World position of foot i (0 LF, 1 RF, 2 LH, 3 RH), on the ground when planted. */
+  /**
+   * World position of foot i (0 LF, 1 RF, 2 LH, 3 RH), on the ground when planted. This is the gait's live
+   * internal vector: it changes every update(); copy it to keep it, never modify it.
+   */
   footPosition(i: number): THREE.Vector3 { return this.gait.feet[i]; }
 
   /** Draw calls of the castle (model with stairs and outlines, plus steam). */
@@ -157,11 +169,21 @@ export class Castle {
     return { position: p, yaw };
   }
 
+  /**
+   * One frame (order: brain, route, hull pose, legs, stairs, physics, steam).
+   *
+   * Kneel pause: while kneeling or rising, if the player stands under the hull (inside the below-deck footprint
+   * grown by CASTLE.kneelClearance, feet below the hull bottom), the brain gets dt = 0, so the crouch holds
+   * (and no mode change happens) until the player steps out. Moving bodies do not push the player's character
+   * controller, so the hull must not sink onto them.
+   */
   update(dt: number, elapsed: number, player: THREE.Vector3): void {
     if (!(dt > 0)) return;
     // 1. Brain: horizontal player distance to the hull centre, and whether every foot is down.
     const playerDist = Math.hypot(player.x - this.pos.x, player.z - this.pos.z);
-    this.out = this.brain.update(dt, playerDist, this.gait.allPlanted);
+    const crouching = this.out.mode === 'kneeling' || this.out.mode === 'rising';
+    const brainDt = crouching && this.playerUnderHull(player) ? 0 : dt;
+    this.out = this.brain.update(brainDt, playerDist, this.gait.allPlanted);
 
     // 2. Route position (s and yaw stay coupled: the hull only turns while it moves).
     const distance = this.out.speed * dt;
@@ -190,7 +212,7 @@ export class Castle {
     this.hullBody.setNextKinematicTranslation(this.root.position);
     this.hullBody.setNextKinematicRotation(this.root.quaternion);
     this.syncLegBodies(false);
-    this.syncStairColliders();
+    this.syncStairColliders(player);
 
     // 7. Steam from the chimney tops.
     this.updateEmitters();
@@ -253,7 +275,7 @@ export class Castle {
 
   private placeLegs(): void {
     for (let i = 0; i < 4; i++) {
-      _hint.set(LEG_SX[i], BEND_UP, 0).applyQuaternion(this.root.quaternion);
+      _hint.set(LEG_SX[i], CASTLE.kneeBendUp, 0).applyQuaternion(this.root.quaternion);
       const hip = this.legs[i].hip, foot = this.gait.feet[i];
       solveTwoBone(hip, foot, CASTLE.thighLength, CASTLE.shinLength, _hint, this.knees[i]);
       this.model.setLeg(i, hip, this.knees[i], foot);
@@ -288,7 +310,7 @@ export class Castle {
       const [px, py, pz] = p.position;
       const [sx, sy, sz] = p.size;
       if (p.kind === 'hull' && p.shape === 'cylinder') {
-        if (sx === CASTLE.hullWidth && sz === CASTLE.hullLength) {
+        if (p === this.bp.parts[BARREL_PART]) {
           const pts = hullPoints(sx, sy, sz);
           for (let k = 0; k < pts.length; k += 3) { pts[k] += px; pts[k + 1] += py - sy / 2; pts[k + 2] += pz; }
           ph.addConvexHullTo(body, pts);
@@ -313,7 +335,7 @@ export class Castle {
     const shin = ph.addKinematicBody();
     const shinCol = ph.addCapsuleTo(shin, CASTLE.shinLength / 2, CASTLE.shinRadiusTop);
     const foot = ph.addKinematicBody();
-    ph.addCylinderTo(foot, FOOT_HALF_HEIGHT, FOOT_RADIUS, { x: 0, y: FOOT_HALF_HEIGHT, z: 0 });
+    ph.addCylinderTo(foot, FOOT_COLLIDER.halfHeight, FOOT_COLLIDER.radius, { x: 0, y: FOOT_COLLIDER.halfHeight, z: 0 });
     return { thigh, shin, foot, thighCol, shinCol };
   }
 
@@ -329,11 +351,41 @@ export class Castle {
     }
   }
 
-  /** Stair boxes exist only while docked: one per tread, from its top down below the foot of the flight. */
-  private syncStairColliders(): void {
+  /** Player position in hull-local x/z (yaw only: the hull is level while docked or nearly so). */
+  private toLocal(p: THREE.Vector3): { x: number; z: number } {
+    const dx = p.x - this.pos.x, dz = p.z - this.pos.z;
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
+    _local.x = dx * c - dz * sn;
+    _local.z = dx * sn + dz * c;
+    return _local;
+  }
+
+  private playerUnderHull(player: THREE.Vector3): boolean {
+    if (player.y >= this.pos.y - 0.1) return false; // on the porch or above
+    const l = this.toLocal(player), fp = this.footprint;
+    return l.x > fp.minX && l.x < fp.maxX && l.z > fp.minZ && l.z < fp.maxZ;
+  }
+
+  /** True while the player's capsule overlaps the stair flight's footprint below porch height. */
+  private playerOnStairSpot(player: THREE.Vector3, steps: number): boolean {
+    if (player.y >= this.levelY + this.bp.porchFloorY - 0.05) return false; // on the porch: clear of the flight
+    const r = PLAYER.capsuleRadius;
+    const l = this.toLocal(player);
+    return Math.abs(l.x) < CASTLE.stairWidth / 2 + r
+      && l.z > this.porchFrontZ - steps * CASTLE.stairDepth - r && l.z < this.porchFrontZ + r;
+  }
+
+  /**
+   * Stair boxes exist only while docked: one per tread, from its top down below the foot of the flight. They are
+   * not created while the player stands in the flight's footprint (the character controller cannot get out of a
+   * box that appears around it); creation retries every frame until the player steps clear. player = null skips
+   * the check (construction).
+   */
+  private syncStairColliders(player: THREE.Vector3 | null): void {
     const want = this.out.mode === 'docked' && this.flight !== null;
     if (want && this.stairColliders.length === 0) {
       const { steps, rise } = this.flight!;
+      if (player && this.playerOnStairSpot(player, steps)) return;
       const d = CASTLE.stairDepth;
       const bottom = this.bp.porchFloorY - steps * rise - STAIR_SKIRT;
       for (let k = 1; k <= steps; k++) {

@@ -56,4 +56,10 @@ export const CASTLE = {
   /** Leg bone radii at the proximal (top) and distal (bottom) joint. */
   thighRadiusTop: 0.46, thighRadiusBottom: 0.36, shinRadiusTop: 0.38, shinRadiusBottom: 0.28,
   maxDrawCalls: 40,
+  /** Knee bend hint: hull-local (±1, kneeBendUp, 0), i.e. outward and a little up. */
+  kneeBendUp: 0.4,
+  /** Chimney steam ring-buffer size (puffs alive at once, all chimneys together). */
+  steamPuffs: 60,
+  /** Kneeling / rising pause while the player is inside the below-deck footprint expanded by this (metres). */
+  kneelClearance: 1,
 };

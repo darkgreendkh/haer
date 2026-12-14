@@ -34,16 +34,16 @@ async function boot(hud: Hud): Promise<void> {
       player.attach(scene.physics, spawn);
       if (params.debug && scene instanceof GrasslandScene) {
         // Console hooks: __castle.mode / .position / .exitSpawn(); __teleport(x, z, yaw) puts the player on the
-        // ground there; __toCastle() puts the player at the docked castle's exit spawn (facing the door).
+        // ground there; __toCastle() puts the player at the docked castle's exit spawn (facing the door). Both
+        // keep the respawn point.
         const castle = scene.castle;
         Object.assign(window, {
           __castle: castle,
           __player: player,
-          __teleport: (x: number, z: number, yaw = 0) =>
-            player.attach(scene.physics, { position: new Vector3(x, heightAt(x, z), z), yaw }),
+          __teleport: (x: number, z: number, yaw = 0) => player.teleport(new Vector3(x, heightAt(x, z), z), yaw),
           __toCastle: () => {
             const exit = castle?.exitSpawn();
-            if (exit) player.attach(scene.physics, exit);
+            if (exit) player.teleport(exit.position, exit.yaw);
             return exit ?? null;
           },
         });

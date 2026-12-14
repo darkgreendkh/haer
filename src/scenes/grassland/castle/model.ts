@@ -248,6 +248,12 @@ function boneGeometry(length: number, rTop: number, rBottom: number, beamColor: 
   return mergeOrThrow(out, 'leg bone');
 }
 
+/**
+ * Collision stand-in for the foot pad below: an upright cylinder on the foot point (bottom at y = 0) covering the
+ * drum (r 1.0, bronze rim 1.05) and the dome (top at 0.9 m), tall enough that the player cannot step onto it.
+ */
+export const FOOT_COLLIDER = { radius: 1.0, halfHeight: 0.45 } as const;
+
 /** Round foot pad standing on y = 0 (sunk 5 cm): iron drum, bronze rim, dome, radial ribs and bolts. */
 function footGeometry(): THREE.BufferGeometry {
   const out: THREE.BufferGeometry[] = [];
@@ -454,7 +460,7 @@ export function createCastleModel(bp: Blueprint): CastleModel {
       const sx = i % 2 === 0 ? -1 : 1, sz = i < 2 ? -1 : 1;
       hip.set(sx * CASTLE.hipX, 0, sz * CASTLE.hipZ);
       foot.set(sx * CASTLE.restFootX, -CASTLE.hullBottomWalk, sz * CASTLE.restFootZ);
-      solveTwoBone(hip, foot, CASTLE.thighLength, CASTLE.shinLength, hint.set(sx, 0.4, 0), knee);
+      solveTwoBone(hip, foot, CASTLE.thighLength, CASTLE.shinLength, hint.set(sx, CASTLE.kneeBendUp, 0), knee);
       setLeg(i, hip, knee, foot);
     }
   }

@@ -117,6 +117,24 @@ test('respawns when falling below -50', () => {
   physics.dispose();
 });
 
+test('teleport moves the player but keeps the respawn point', () => {
+  const { physics, player, camera, attach } = setup(new THREE.Vector3(0, 10, 0));
+  attach();
+  player.teleport(new THREE.Vector3(20, 10, -5), 1);
+  expect(player.position.toArray()).toEqual([20, 10, -5]);
+  expect(player.yaw).toBe(1);
+  expect(camera.position.x).toBe(20);
+  let respawnedAt: THREE.Vector3 | null = null;
+  let minY = Infinity;
+  run(player, physics, 60 * 8, IDLE, true, NO_LOOK, () => {
+    minY = Math.min(minY, player.position.y);
+    if (minY < -40 && player.position.y > 5 && !respawnedAt) respawnedAt = player.position.clone();
+  });
+  expect(respawnedAt).not.toBeNull();
+  expect(Math.hypot(respawnedAt!.x, respawnedAt!.z)).toBeLessThan(0.1); // original spawn, not the teleport spot
+  physics.dispose();
+});
+
 test('look input changes yaw/camera when enabled; camera sits at eye height', () => {
   const { physics, camera, player, attach } = setup(new THREE.Vector3(0, 0.5, 0), 0.5);
   physics.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(100, 0.5, 100));

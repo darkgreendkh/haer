@@ -93,10 +93,20 @@ export class PlayerController {
     this.syncCamera();
   }
 
+  /** Moves the feet to `position` facing `yaw` (default: unchanged), keeping the respawn point. Needs attach(). */
+  teleport(position: THREE.Vector3, yaw = this.yawRad): void {
+    if (!this.body) return;
+    this.placeAt(position, yaw);
+    this.syncCamera();
+  }
+
   private respawn(): void {
-    const p = this.spawn.position;
+    this.placeAt(this.spawn.position, this.spawn.yaw);
+  }
+
+  private placeAt(p: THREE.Vector3, yaw: number): void {
     this.foot.copy(p);
-    this.yawRad = this.spawn.yaw;
+    this.yawRad = yaw;
     this.vy = 0;
     this.grounded = false;
     const c = { x: p.x, y: p.y + CENTER_OFFSET, z: p.z };

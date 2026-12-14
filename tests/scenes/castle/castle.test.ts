@@ -5,11 +5,15 @@ import { PhysicsWorld, initPhysics } from '../../../src/physics/PhysicsWorld';
 import { PlayerController } from '../../../src/player/PlayerController';
 import type { MoveInput } from '../../../src/player/movement';
 import { Castle } from '../../../src/scenes/grassland/castle/Castle';
+import { createBlueprint } from '../../../src/scenes/grassland/castle/blueprint';
+import { FOOT_COLLIDER } from '../../../src/scenes/grassland/castle/model';
 import { castleRoute } from '../../../src/scenes/grassland/castle/route';
 import { type HeightFn, sampleHeightGrid } from '../../../src/scenes/grassland/terrain';
 
 const DT = 1 / 60;
 const FORWARD: MoveInput = { forward: 1, right: 0, run: false, jump: false };
+const BACKWARD: MoveInput = { ...FORWARD, forward: -1 };
+const IDLE: MoveInput = { ...FORWARD, forward: 0 };
 const NO_LOOK = { dx: 0, dy: 0 };
 
 beforeAll(async () => {
@@ -69,12 +73,12 @@ function tick(c: Castle, seconds: number, player: THREE.Vector3, onFrame?: () =>
 
 /** Player starts at the castle's exit spawn and walks toward the castle; castle and player step together. */
 function walkPlayer(c: Castle, start: { position: THREE.Vector3; yaw: number }, seconds: number,
-  onFrame?: (p: THREE.Vector3) => void): PlayerController {
-  const player = new PlayerController(new THREE.PerspectiveCamera());
-  player.attach(phys(c), start);
+  onFrame?: (p: THREE.Vector3) => void, input = FORWARD, existing?: PlayerController): PlayerController {
+  const player = existing ?? new PlayerController(new THREE.PerspectiveCamera());
+  if (!existing) player.attach(phys(c), start);
   for (let n = 0; n < Math.round(seconds * 60); n++) {
     clock += DT;
-    player.update(DT, FORWARD, NO_LOOK, true);
+    player.update(DT, input, NO_LOOK, true);
     c.update(DT, clock, player.position);
     phys(c).step(DT);
     onFrame?.(player.position);
@@ -170,10 +174,52 @@ test('the player cannot walk through a leg', () => {
   walkPlayer(c, { position: start, yaw: startYaw }, 5, (p) => {
     const d = Math.hypot(p.x - foot.x, p.z - foot.z);
     minDist = Math.min(minDist, d);
-    expect(d).toBeGreaterThan(PLAYER.capsuleRadius + CASTLE.shinRadiusBottom);
+    expect(d).toBeGreaterThan(FOOT_COLLIDER.radius + PLAYER.capsuleRadius - 0.1);
   });
   expect(minDist).toBeLessThan(3); // the walk really reached the leg
   expect(c.mode).toBe('docked');
+  c.dispose();
+});
+
+/** World point at hull-local (0, z) for a castle standing at route s = 0 (yaw only). */
+function hullLocalAtStart(z: number): THREE.Vector3 {
+  const p = castleRoute.pointAt(0), yaw = castleRoute.yawAt(0);
+  return p.add(new THREE.Vector3(z * Math.sin(yaw), 0, z * Math.cos(yaw)));
+}
+
+test('a player waiting on the stair footprint while the castle docks is not trapped', () => {
+  const porch = createBlueprint(CASTLE.seed).parts.find((p) => p.kind === 'porch')!;
+  const porchFrontZ = porch.position[2] - porch.size[2] / 2;
+  // On tread 3's footprint (outer quarter), on the ground, where the stairs will come down.
+  const spot = hullLocalAtStart(porchFrontZ - 2.75 * CASTLE.stairDepth);
+  const c = makeCastle({ routeS: 0, docked: false });
+  const yaw = castleRoute.yawAt(0); // facing the castle's forward: away from the porch
+  const player = walkPlayer(c, { position: spot, yaw }, 8, undefined, IDLE);
+  expect(c.mode).toBe('docked');
+  expect(phys(c).castRayDown(spot.x, spot.z, 50)!).toBeLessThan(0.05); // no stair colliders around the player yet
+
+  const before = player.position.clone();
+  walkPlayer(c, { position: spot, yaw }, 1.5, undefined, FORWARD, player);
+  expect(player.position.distanceTo(before)).toBeGreaterThan(4); // walked out freely
+  tick(c, 0.1, player.position);
+  const tread3 = phys(c).castRayDown(spot.x, spot.z, 50)!;
+  expect(tread3).toBeGreaterThan(0.3); // clear now: the treads exist
+
+  walkPlayer(c, { position: spot, yaw }, 6, undefined, BACKWARD, player); // back up the stairs
+  expect(c.mode).toBe('docked');
+  expect(Math.abs(player.position.y - c.position.y)).toBeLessThan(0.15);
+  c.dispose();
+});
+
+test('kneeling holds while the player stands under the hull', () => {
+  const c = makeCastle({ routeS: 0, docked: false });
+  const under = new THREE.Vector3(c.position.x, 0, c.position.z);
+  tick(c, 6, under);
+  expect(c.mode).toBe('kneeling');
+  expect(c.position.y).toBeGreaterThan(CASTLE.hullBottomWalk - 0.1);
+  tick(c, 8, nearPlayer); // stepped out from under it
+  expect(c.mode).toBe('docked');
+  expect(c.position.y).toBeLessThan(CASTLE.hullBottomDocked + 0.1);
   c.dispose();
 });
 

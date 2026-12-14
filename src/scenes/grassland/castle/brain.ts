@@ -12,6 +12,8 @@ export class CastleBrain {
   private crouch = 0;
   private stairs = 0;
   private awayTime = 0;
+  /** Reused by update() so the per-frame call allocates nothing. */
+  private readonly live: BrainOutput = { mode: 'walking', speed: 0, crouch: 0, stairs: 0 };
 
   constructor(startDocked = false) {
     if (startDocked) {
@@ -23,12 +25,17 @@ export class CastleBrain {
     }
   }
 
+  /** A snapshot copy (safe to keep or modify). */
   get output(): BrainOutput {
     return { mode: this.mode, speed: this.speed, crouch: this.crouch, stairs: this.stairs };
   }
 
-  update(dt: number, playerDist: number, feetPlanted: boolean): BrainOutput {
-    if (!(dt > 0)) return this.output;
+  /**
+   * Advances the state machine. Returns a live view that the next update() overwrites: read it, don't keep it
+   * (use `output` for a snapshot).
+   */
+  update(dt: number, playerDist: number, feetPlanted: boolean): Readonly<BrainOutput> {
+    if (!(dt > 0)) return this.writeLive();
     const near = playerDist < CASTLE.stopRadius;
     const away = playerDist > CASTLE.resumeRadius;
 
@@ -70,7 +77,13 @@ export class CastleBrain {
         if (this.crouch <= 0) this.mode = 'walking';
         break;
     }
-    return this.output;
+    return this.writeLive();
+  }
+
+  private writeLive(): Readonly<BrainOutput> {
+    const o = this.live;
+    o.mode = this.mode; o.speed = this.speed; o.crouch = this.crouch; o.stairs = this.stairs;
+    return o;
   }
 
   private stepStopping(dt: number, away: boolean, feetPlanted: boolean): void {
