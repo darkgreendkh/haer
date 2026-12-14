@@ -16,6 +16,8 @@ import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
 
+const NO_INTERACTABLES: readonly never[] = [];
+
 async function boot(hud: Hud): Promise<void> {
   await initPhysics();
   const params = parseParams(window.location.search);
@@ -101,7 +103,7 @@ async function boot(hud: Hud): Promise<void> {
       interaction.update(
         engine.camera,
         cur.physics,
-        cur.interactables ?? [],
+        cur.interactables ?? NO_INTERACTABLES,
         input.consumeInteract(),
         input.locked && !manager.busy,
       );

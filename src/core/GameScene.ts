@@ -34,7 +34,7 @@ export interface GameScene {
   /** Created inside load(); reading it earlier throws. */
   readonly physics: PhysicsWorld;
   /**
-   * Builds the scene. CONTRACT: the last step must be `await precompile(ctx.renderer, this.scene, ctx.camera)`
+   * Builds the scene. CONTRACT: the last step must be `await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget)`
    * (src/render/precompile.ts) so shaders are compiled and style textures uploaded behind the loading fade,
    * not on the first visible frame.
    */

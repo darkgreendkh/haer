@@ -19,7 +19,7 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // three r187 removed PCFSoft (it fell back to this anyway)
     this.camera = new THREE.PerspectiveCamera(PLAYER.fovDeg, 1, 0.05, 2000);
     window.addEventListener('resize', () => this.resize());
     this.resize();

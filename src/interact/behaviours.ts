@@ -44,8 +44,10 @@ export class Spinner {
 
   constructor(private readonly damping: number) {}
 
+  /** Adds `velocity`; repeated kicks stack up to twice one kick, so mashing E never makes it a blur. */
   kick(velocity: number): void {
-    this.velocity += velocity;
+    const max = 2 * Math.abs(velocity);
+    this.velocity = Math.max(-max, Math.min(max, this.velocity + velocity));
   }
 
   update(dt: number): void {

@@ -38,6 +38,14 @@ test('Spinner slows down to rest', () => {
   expect(s.angle).toBeGreaterThan(0);
 });
 
+test('Spinner kicks stack only up to twice a single kick', () => {
+  const s = new Spinner(1.2);
+  for (let i = 0; i < 10; i++) s.kick(6);
+  expect(s.velocity).toBe(12);
+  for (let i = 0; i < 10; i++) s.kick(-6);
+  expect(s.velocity).toBe(-12);
+});
+
 test('Swing returns to rest and never gains energy, even at dt = 0.1', () => {
   const sw = new Swing(1.5, 1.5);
   sw.kick(4);

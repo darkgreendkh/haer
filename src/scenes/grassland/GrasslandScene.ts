@@ -46,6 +46,8 @@ export class GrasslandScene implements GameScene {
   private grass?: GrassField;
   private props?: Props;
   private _castle?: Castle;
+  /** Cached so the per-frame read in main.ts allocates nothing. */
+  private _interactables: readonly Interactable[] = [];
 
   /** Created in load(); throws before that instead of handing out undefined. */
   get physics(): PhysicsWorld {
@@ -88,6 +90,7 @@ export class GrasslandScene implements GameScene {
     this._castle = new Castle(physics, heightAt);
     this._castle.onEnter = () => ctx.goTo('interior', 'front-door');
     this.scene.add(this._castle.object);
+    this._interactables = [this._castle.door];
 
     this.props = createProps(heightAt, WORLD.seed);
     this.scene.add(this.props.group);
@@ -108,7 +111,7 @@ export class GrasslandScene implements GameScene {
   get castle(): Castle | undefined { return this._castle; }
 
   get interactables(): readonly Interactable[] {
-    return this._castle ? [this._castle.door] : [];
+    return this._interactables;
   }
 
   getSpawn(spawnId?: string): SpawnPoint {
@@ -151,6 +154,7 @@ export class GrasslandScene implements GameScene {
     // Castle first: it removes its kinematic bodies while the physics world is still alive.
     this._castle?.dispose();
     this._castle = undefined;
+    this._interactables = [];
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
     this.props?.dispose();
