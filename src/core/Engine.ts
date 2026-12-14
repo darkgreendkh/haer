@@ -17,7 +17,7 @@ export class Engine {
   private readonly resizeCbs: Array<(w: number, h: number) => void> = [];
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.camera = new THREE.PerspectiveCamera(PLAYER.fovDeg, 1, 0.05, 2000);
@@ -38,16 +38,26 @@ export class Engine {
     for (const cb of this.resizeCbs) cb(v.width, v.height);
   }
 
-  /** Runs the loop; the frame callback is responsible for rendering. */
+  /** Runs the loop (an exception in `frame` is logged once per distinct message and the loop continues); the frame callback is responsible for rendering. */
   start(frame: (dt: number, elapsed: number) => void): void {
     let last = performance.now();
     let elapsed = 0;
+    const reported = new Set<string>();
     const tick = (now: number) => {
       const dt = clampDt((now - last) / 1000);
       last = now;
       elapsed += dt;
-      frame(dt, elapsed);
+      // Queue the next frame first so one throwing frame cannot stop the loop.
       requestAnimationFrame(tick);
+      try {
+        frame(dt, elapsed);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!reported.has(msg)) {
+          reported.add(msg);
+          console.error('Frame failed (loop keeps running):', err);
+        }
+      }
     };
     requestAnimationFrame(tick);
   }

@@ -46,7 +46,9 @@ async function boot(hud: Hud): Promise<void> {
   const debug = params.debug ? new DebugPanel(document.body) : null;
   if (debug) engine.renderer.info.autoReset = false; // composer renders several passes per frame
 
-  if (!params.still) {
+  if (params.still) {
+    hud.setCrosshairEnabled(false);
+  } else {
     hud.setPaused(true);
     input.onLockChange((locked) => hud.setPaused(!locked));
     window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
