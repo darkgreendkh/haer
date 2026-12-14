@@ -3,6 +3,7 @@ import { beforeAll, expect, test, vi } from 'vitest';
 import type { SceneContext } from '../../src/core/GameScene';
 import { initPhysics } from '../../src/physics/PhysicsWorld';
 import { GrasslandScene, heightAt } from '../../src/scenes/grassland/GrasslandScene';
+import { castleState } from '../../src/scenes/grassland/castle/castleState';
 
 beforeAll(async () => { await initPhysics(); });
 
@@ -48,6 +49,20 @@ test('stillPose returns the castle view used by ?still=1', () => {
   const pose = gs.stillPose();
   expect(pose.feet.y).toBeCloseTo(heightAt(pose.feet.x, pose.feet.z), 5);
   expect(pose.eye.y).toBeGreaterThan(pose.feet.y);
+});
+
+test('castle-exit spawn falls back to the default spawn when the castle is not docked', async () => {
+  const prevDocked = castleState.docked;
+  castleState.docked = false;
+  const gs = new GrasslandScene();
+  await gs.load({ renderer: {}, camera, renderTarget: null, goTo: () => {} } as unknown as SceneContext);
+  const def = gs.getSpawn();
+  const exit = gs.getSpawn('castle-exit');
+  expect(exit.position.distanceTo(def.position)).toBeLessThan(1e-6);
+  expect(exit.yaw).toBe(def.yaw);
+  expect(gs.interactables).toEqual([gs.castle!.door]);
+  gs.dispose();
+  castleState.docked = prevDocked;
 });
 
 test('dispose frees geometries, materials, lights and the physics world', async () => {

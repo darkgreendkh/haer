@@ -111,3 +111,24 @@ test('leg bones share one outline shell per bone kind across the four legs', () 
   m.dispose();
   expect(parent.children).toHaveLength(0);
 });
+
+test('the door leaf is separate, hinged at its edge, and the castle stays within budget', () => {
+  const m = createCastleModel(createBlueprint(7));
+  expect(m.doorLeaf).toBeDefined();
+  expect(m.doorLeaf.parent).toBe(m.root);
+
+  m.root.updateMatrixWorld(true);
+  const box0 = new THREE.Box3().setFromObject(m.doorLeaf);
+  const c0 = box0.getCenter(new THREE.Vector3());
+
+  m.doorLeaf.rotation.y = Math.PI / 2;
+  m.root.updateMatrixWorld(true);
+  const box1 = new THREE.Box3().setFromObject(m.doorLeaf);
+  const c1 = box1.getCenter(new THREE.Vector3());
+
+  // Hinged at local -X edge: rotating 90 deg moves center to the hinge X side and away from the door plane
+  expect(c1.x).toBeLessThan(c0.x - 0.3);
+  expect(Math.abs(c1.z - c0.z)).toBeGreaterThan(0.3);
+  expect(m.drawCalls()).toBeLessThanOrEqual(CASTLE.maxDrawCalls);
+  m.dispose();
+});

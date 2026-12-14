@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LIGHTING, RENDER, WORLD } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
+import type { Interactable } from '../../interact/Interactable';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { PlayerController } from '../../player/PlayerController';
 import { disposeObject3D } from '../../render/dispose';
@@ -85,6 +86,7 @@ export class GrasslandScene implements GameScene {
 
     // Walks castleRoute; its root must stay at the scene root with an identity transform.
     this._castle = new Castle(physics, heightAt);
+    this._castle.onEnter = () => ctx.goTo('interior', 'front-door');
     this.scene.add(this._castle.object);
 
     this.props = createProps(heightAt, WORLD.seed);
@@ -105,7 +107,15 @@ export class GrasslandScene implements GameScene {
   /** The walking castle (created in load()); undefined before that. */
   get castle(): Castle | undefined { return this._castle; }
 
-  getSpawn(_spawnId?: string): SpawnPoint {
+  get interactables(): readonly Interactable[] {
+    return this._castle ? [this._castle.door] : [];
+  }
+
+  getSpawn(spawnId?: string): SpawnPoint {
+    if (spawnId === 'castle-exit') {
+      const porch = this._castle?.porchSpawn();
+      if (porch) return porch;
+    }
     return { position: new THREE.Vector3(0, heightAt(0, 0), 0), yaw: 0 };
   }
 
