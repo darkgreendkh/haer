@@ -4,7 +4,7 @@ import { styleUniforms } from '../../render/style';
 import { HORIZON_COLOR } from '../grassland/sky';
 
 const SEA_SIZE = 1600;
-const SEA_SEGMENTS = 96;
+const SEA_SEGMENTS = 64;
 
 const VERT = /* glsl */ `
 uniform float uTime;

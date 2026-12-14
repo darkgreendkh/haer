@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Interactable } from '../../interact/Interactable';
 import { Spinner, Swing } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
-import type { RoomBuild } from './hall';
+import type { RoomBuild } from '../RoomBuild';
 import type { Box, Layout } from './layout';
 import { PieceCollector } from '../../render/meshUtil';
 

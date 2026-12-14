@@ -2,24 +2,16 @@ import * as THREE from 'three';
 import type { Interactable } from '../../interact/Interactable';
 import { Swing, Toggle } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
+import { PieceCollector, ownedMesh } from '../../render/meshUtil';
+import type { RoomBuild } from '../RoomBuild';
 import type { Box, Layout } from './layout';
 import { WORLD_DIAL, magicDoorState } from './magicDoorState';
-import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 
 export const FIRE = {
   maxLevel: 3,
   decaySeconds: 40,
   intensityPerLevel: [0, 6, 10, 15],
 };
-
-export interface RoomBuild {
-  group: THREE.Group;
-  interactables: Interactable[];
-  lights: THREE.Light[];
-  colliders?: Box[];
-  update(dt: number, elapsed: number): void;
-  dispose(): void;
-}
 
 const FLAME_VERT = /* glsl */ `
 uniform float uTime;

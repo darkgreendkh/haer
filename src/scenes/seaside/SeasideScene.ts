@@ -12,6 +12,7 @@ import { followShadow } from '../../render/shadowFollow';
 import { createClouds } from '../grassland/clouds';
 import { HORIZON_COLOR, createSky } from '../grassland/sky';
 import { SEASIDE_PALETTE, createSeasideLayout, type SeasideLayout } from './layout';
+import { buildSeasideClutter, createSeasideProps } from './props';
 import { createSea } from './sea';
 import {
   buildReturnDoorGem,
@@ -134,9 +135,11 @@ export class SeasideScene implements GameScene {
     populateSeasideHeightfield(layout, physics);
     await ctx.yieldFrame();
 
-    // Stage 9: Physics static colliders and return portal door
+    // Stage 9: Physics static colliders
     populateSeasideColliders(layout, physics);
+    await ctx.yieldFrame();
 
+    // Stage 10: Return portal door
     const returnDoor = new PortalDoor({
       id: 'magic-door',
       anchor: layout.returnDoor,
@@ -155,7 +158,30 @@ export class SeasideScene implements GameScene {
     this.disposers.push(() => returnDoor.dispose());
     await ctx.yieldFrame();
 
-    // Stage 10: Precompile shaders into the linear scene target
+    // Stage 11: Static harbour clutter
+    this.scene.add(buildSeasideClutter(layout));
+    await ctx.yieldFrame();
+
+    // Stage 12: Interactive props and seagulls
+    const props = createSeasideProps(layout, false);
+    this.scene.add(props.group);
+    for (const l of props.lights) this.scene.add(l);
+    for (const item of props.interactables) this.addInteractable(item);
+    if (props.colliders) {
+      for (const c of props.colliders) {
+        physics.addBox(
+          { x: c.center[0], y: c.center[1], z: c.center[2] },
+          { x: c.size[0] / 2, y: c.size[1] / 2, z: c.size[2] / 2 },
+          c.rotY ?? 0,
+          c.tiltX ?? 0,
+        );
+      }
+    }
+    this.updaters.push((dt, elapsed) => props.update(dt, elapsed));
+    this.disposers.push(() => props.dispose());
+    await ctx.yieldFrame();
+
+    // Stage 11: Precompile shaders into the linear scene target
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
   }
 
