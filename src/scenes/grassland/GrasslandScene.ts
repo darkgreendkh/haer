@@ -99,7 +99,7 @@ export class GrasslandScene implements GameScene {
     this.grass.prefill(spawnPos);
     followShadow(sun, spawnPos);
 
-    await precompile(ctx.renderer, this.scene, ctx.camera);
+    await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
   }
 
   /** The walking castle (created in load()); undefined before that. */

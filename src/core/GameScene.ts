@@ -16,6 +16,8 @@ export interface FrameContext {
 export interface SceneContext {
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
+  /** The composer's scene target: shaders compiled against it match what is actually rendered. */
+  renderTarget: THREE.WebGLRenderTarget | null;
   /** Asks the manager to switch scenes (ignored while a switch is running). */
   goTo(id: string, spawnId?: string): void;
 }

@@ -40,6 +40,7 @@ async function boot(hud: Hud): Promise<void> {
   const context: SceneContext = {
     renderer: engine.renderer,
     camera: engine.camera,
+    renderTarget: postfx.sceneTarget,
     goTo: (id, spawnId) => { void manager.goTo(id, spawnId).catch(console.error); },
   };
 
@@ -64,6 +65,7 @@ async function boot(hud: Hud): Promise<void> {
     },
   });
   void fader.out(0); // opaque while the first scene loads; the loading text sits above it
+  postfx.warmUp();
   manager.register('grassland', () => new GrasslandScene());
 
   const debug = params.debug ? new DebugPanel(document.body) : null;
