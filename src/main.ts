@@ -11,6 +11,7 @@ import { PlayerController } from './player/PlayerController';
 import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
 import { GrasslandScene } from './scenes/grassland/GrasslandScene';
+import { InteriorScene } from './scenes/interior/InteriorScene';
 import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
@@ -70,6 +71,7 @@ async function boot(hud: Hud): Promise<void> {
   void fader.out(0); // opaque while the first scene loads; the loading text sits above it
   postfx.warmUp();
   manager.register('grassland', () => new GrasslandScene());
+  manager.register('interior', () => new InteriorScene());
 
   const debug = params.debug ? new DebugPanel(document.body) : null;
   if (debug) engine.renderer.info.autoReset = false; // composer renders several passes per frame

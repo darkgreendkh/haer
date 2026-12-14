@@ -74,3 +74,21 @@ export const INTERACT = {
   highlightColor: 0xffe2a8,
   highlightIntensity: 0.25,
 };
+
+/** Castle interior shell dimensions, stair limits, and render budget. */
+export const INTERIOR = {
+  hall: { width: 14, depth: 10, height: 4.5 },
+  upperFloorY: 4.8,
+  slab: 0.3,
+  room: { width: 7, depth: 6, height: 3.6 },
+  terraceY: 9.0,
+  terrace: { width: 8, depth: 6 },
+  railingHeight: 1.1,
+  stairWidth: 1.6,
+  stairMaxSlopeDeg: 33,
+  doorWidth: 1.2,
+  headroom: 2.3,
+  maxDrawCalls: 220,
+  maxTriangles: 600_000,
+  doorSwingTime: 0.5,
+};
