@@ -10,7 +10,7 @@ const CENTER_OFFSET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius;
 
 export class PlayerController {
   private yawRad = 0;
-  private pitch = 0;
+  private pitchRad = 0;
   private vy = 0;
   private grounded = false;
   private readonly foot = new THREE.Vector3();
@@ -27,11 +27,31 @@ export class PlayerController {
 
   get position(): THREE.Vector3 { return this.foot; }
   get yaw(): number { return this.yawRad; }
+  get pitch(): number { return this.pitchRad; }
 
   attach(physics: PhysicsWorld, spawn: SpawnPoint): void {
+    this.mountPhysics(physics);
+    this.spawn = { position: spawn.position.clone(), yaw: spawn.yaw };
+    this.respawn();
+    this.pitchRad = 0;
+    this.syncCamera();
+  }
+
+  /** Moves to another physics world at `at`, keeping pitch and vertical speed; `respawn` becomes the fall-reset point. */
+  transfer(physics: PhysicsWorld, at: SpawnPoint, respawn: SpawnPoint): void {
+    this.mountPhysics(physics);
+    this.spawn = { position: respawn.position.clone(), yaw: respawn.yaw };
+    this.foot.copy(at.position);
+    this.yawRad = at.yaw;
+    const c = { x: at.position.x, y: at.position.y + CENTER_OFFSET, z: at.position.z };
+    this.body?.setTranslation(c, true);
+    this.body?.setNextKinematicTranslation(c);
+    this.syncCamera();
+  }
+
+  private mountPhysics(physics: PhysicsWorld): void {
     this.detach();
     this.physics = physics;
-    this.spawn = { position: spawn.position.clone(), yaw: spawn.yaw };
     const world = physics.world;
     this.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     this.collider = world.createCollider(
@@ -43,9 +63,6 @@ export class PlayerController {
     c.setMaxSlopeClimbAngle((PLAYER.maxSlopeDeg * Math.PI) / 180);
     c.enableSnapToGround(0.3);
     this.controller = c;
-    this.respawn();
-    this.pitch = 0;
-    this.syncCamera();
   }
 
   detach(): void {
@@ -69,9 +86,9 @@ export class PlayerController {
     let hx = 0;
     let hz = 0;
     if (enabled) {
-      const l = applyLook(this.yawRad, this.pitch, look.dx, look.dy);
+      const l = applyLook(this.yawRad, this.pitchRad, look.dx, look.dy);
       this.yawRad = l.yaw;
-      this.pitch = l.pitch;
+      this.pitchRad = l.pitch;
       const v = desiredHorizontalVelocity(input, this.yawRad);
       hx = v.x;
       hz = v.z;
@@ -116,6 +133,6 @@ export class PlayerController {
 
   private syncCamera(): void {
     this.camera.position.set(this.foot.x, this.foot.y + PLAYER.eyeHeight, this.foot.z);
-    this.camera.rotation.set(this.pitch, this.yawRad, 0, 'YXZ');
+    this.camera.rotation.set(this.pitchRad, this.yawRad, 0, 'YXZ');
   }
 }

@@ -92,3 +92,18 @@ export const INTERIOR = {
   maxTriangles: 600_000,
   doorSwingTime: 0.5,
 };
+
+/** Magic door & portal rendering tuning. */
+export const PORTAL = {
+  doorWidth: 1.32,
+  doorHeight: 2.4,
+  wallDepth: 0.3,
+  openTime: 0.8,
+  preloadDelay: 0.8,
+  surfaceDepth: 0.3,
+  vestibuleDepth: 1.2,
+  closeClearance: 0.8,
+  maxRenderDistance: 40,
+  rtScale: 0.75,
+  rtSamples: 4,
+};
