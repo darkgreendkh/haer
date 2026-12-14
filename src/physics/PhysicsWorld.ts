@@ -16,6 +16,7 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   private _disposed = false;
   private dirty = false;
+  private rayExclude: RAPIER.Collider | null = null;
 
   constructor() {
     // Everything dynamic is driven by hand (kinematic character), so no gravity here.
@@ -75,7 +76,8 @@ export class PhysicsWorld {
 
   /**
    * Returns the y of the first surface hit by a downward ray, or null.
-   * Kinematic bodies (the player capsule) are excluded, so only static geometry is hit.
+   * Static geometry and kinematic bodies (the walking castle) are hit; only the collider registered with
+   * excludeFromRays (the player capsule) is skipped.
    * Never moves bodies: a pending kinematic translation stays pending.
    */
   castRayDown(x: number, z: number, fromY = 1000): number | null {
@@ -89,13 +91,75 @@ export class PhysicsWorld {
       this.dirty = false;
     }
     const ray = new RAPIER.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });
-    const hit = this.world.castRay(ray, fromY + 1000, true, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC);
+    const hit = this.world.castRay(ray, fromY + 1000, true, undefined, undefined, this.rayExclude ?? undefined);
     return hit ? fromY - hit.timeOfImpact : null;
   }
 
-  private addCollider(desc: RAPIER.ColliderDesc): void {
-    this.world.createCollider(desc);
+  /** The collider castRayDown skips (PlayerController registers its capsule); null clears it. */
+  excludeFromRays(collider: RAPIER.Collider | null): void {
+    this.rayExclude = collider;
+  }
+
+  /** Collider currently skipped by castRayDown. */
+  get rayExcluded(): RAPIER.Collider | null { return this.rayExclude; }
+
+  /** Creates a position-based kinematic body at `translation` (and `rotation`), placed at once (no sweep). */
+  addKinematicBody(translation: THREE.Vector3Like = { x: 0, y: 0, z: 0 },
+    rotation: { x: number; y: number; z: number; w: number } = { x: 0, y: 0, z: 0, w: 1 }): RAPIER.RigidBody {
+    const desc = RAPIER.RigidBodyDesc.kinematicPositionBased()
+      .setTranslation(translation.x, translation.y, translation.z)
+      .setRotation(rotation);
+    return this.world.createRigidBody(desc);
+  }
+
+  /** Box on `body`, centred at body-local `center`, optionally rotated (body-local quaternion). */
+  addBoxTo(body: RAPIER.RigidBody, center: THREE.Vector3Like, halfExtents: THREE.Vector3Like,
+    rotation: { x: number; y: number; z: number; w: number } = { x: 0, y: 0, z: 0, w: 1 }): RAPIER.Collider {
+    const desc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
+      .setTranslation(center.x, center.y, center.z)
+      .setRotation(rotation);
+    return this.addCollider(desc, body);
+  }
+
+  /** Capsule along the body's local Y axis (half height of the straight part plus radius caps). */
+  addCapsuleTo(body: RAPIER.RigidBody, halfHeight: number, radius: number,
+    center: THREE.Vector3Like = { x: 0, y: 0, z: 0 }): RAPIER.Collider {
+    const desc = RAPIER.ColliderDesc.capsule(halfHeight, radius).setTranslation(center.x, center.y, center.z);
+    return this.addCollider(desc, body);
+  }
+
+  /** Upright cylinder on `body` (body-local Y axis). */
+  addCylinderTo(body: RAPIER.RigidBody, halfHeight: number, radius: number,
+    center: THREE.Vector3Like = { x: 0, y: 0, z: 0 }): RAPIER.Collider {
+    const desc = RAPIER.ColliderDesc.cylinder(halfHeight, radius).setTranslation(center.x, center.y, center.z);
+    return this.addCollider(desc, body);
+  }
+
+  /** Convex hull of `points` (x, y, z triples, body-local) on `body`; null if the points are degenerate. */
+  addConvexHullTo(body: RAPIER.RigidBody, points: Float32Array): RAPIER.Collider | null {
+    const desc = RAPIER.ColliderDesc.convexHull(points);
+    return desc ? this.addCollider(desc, body) : null;
+  }
+
+  removeCollider(collider: RAPIER.Collider): void {
+    if (this._disposed) return;
+    if (this.rayExclude === collider) this.rayExclude = null;
+    this.world.removeCollider(collider, false);
     this.dirty = true;
+  }
+
+  /** Removes the body and every collider attached to it. */
+  removeBody(body: RAPIER.RigidBody): void {
+    if (this._disposed) return;
+    if (this.rayExclude && this.rayExclude.parent()?.handle === body.handle) this.rayExclude = null;
+    this.world.removeRigidBody(body);
+    this.dirty = true;
+  }
+
+  private addCollider(desc: RAPIER.ColliderDesc, parent?: RAPIER.RigidBody): RAPIER.Collider {
+    const c = this.world.createCollider(desc, parent);
+    this.dirty = true;
+    return c;
   }
 
   step(dt: number): void {
@@ -107,6 +171,7 @@ export class PhysicsWorld {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this.rayExclude = null;
     this.world.free();
   }
 }

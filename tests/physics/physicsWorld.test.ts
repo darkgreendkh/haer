@@ -52,18 +52,38 @@ test('castRayDown misses outside geometry and hits a box top', () => {
   pw.dispose();
 });
 
-test('castRayDown does not advance a body with a pending kinematic move, and ignores it', () => {
+test('castRayDown does not advance a body with a pending kinematic move, and ignores the excluded (player) collider', () => {
   const pw = new PhysicsWorld();
   const body = pw.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 5, 0));
-  pw.world.createCollider(RAPIER.ColliderDesc.ball(0.5), body);
+  const ball = pw.world.createCollider(RAPIER.ColliderDesc.ball(0.5), body);
+  pw.excludeFromRays(ball);
   pw.step(1 / 60);
   body.setNextKinematicTranslation({ x: 3, y: 5, z: 0 });
   pw.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0.5, 1));
-  expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(0.5, 2); // ball above the box is skipped
+  expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(0.5, 2); // the excluded ball above the box is skipped
   expect(body.translation().x).toBe(0);
   expect(body.translation().y).toBe(5);
   pw.step(1 / 60); // the pending move still applies on the real step
   expect(body.translation().x).toBeCloseTo(3, 3);
+  pw.dispose();
+});
+
+test('castRayDown hits a box on a kinematic body and follows it when the body moves', () => {
+  const pw = new PhysicsWorld();
+  pw.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(50, 0.5, 50));
+  const body = pw.addKinematicBody({ x: 0, y: 3, z: 0 });
+  pw.addBoxTo(body, { x: 0, y: 0, z: 0 }, { x: 1, y: 0.25, z: 1 });
+  expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(3.25, 2); // the kinematic box, not the floor below
+  body.setNextKinematicTranslation({ x: 10, y: 3, z: 0 });
+  pw.step(1 / 60);
+  expect(pw.castRayDown(0, 0, 10)).toBeCloseTo(0.5, 2);
+  expect(pw.castRayDown(10, 0, 10)).toBeCloseTo(3.25, 2);
+  const cap = pw.addCapsuleTo(body, 1, 0.3, { x: 5, y: 0, z: 0 });
+  expect(pw.castRayDown(15, 0, 10)).toBeCloseTo(3 + 1.3, 2);
+  pw.removeCollider(cap);
+  expect(pw.castRayDown(15, 0, 10)).toBeCloseTo(0.5, 2);
+  pw.removeBody(body);
+  expect(pw.castRayDown(10, 0, 10)).toBeCloseTo(0.5, 2);
   pw.dispose();
 });
 

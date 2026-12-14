@@ -36,6 +36,8 @@ export class PlayerController {
     this.body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     this.collider = world.createCollider(
       RAPIER.ColliderDesc.capsule(PLAYER.capsuleHalfHeight, PLAYER.capsuleRadius), this.body);
+    // Ground probes (castRayDown) must see the castle's kinematic bodies but never the player's own capsule.
+    physics.excludeFromRays(this.collider);
     const c = world.createCharacterController(0.01);
     c.enableAutostep(PLAYER.stepHeight, 0.2, true);
     c.setMaxSlopeClimbAngle((PLAYER.maxSlopeDeg * Math.PI) / 180);
@@ -49,6 +51,7 @@ export class PlayerController {
   detach(): void {
     // A disposed world has already freed its bodies and controllers.
     if (this.physics && !this.physics.disposed) {
+      if (this.collider && this.physics.rayExcluded === this.collider) this.physics.excludeFromRays(null);
       if (this.controller) this.physics.world.removeCharacterController(this.controller);
       if (this.body) this.physics.world.removeRigidBody(this.body);
     }

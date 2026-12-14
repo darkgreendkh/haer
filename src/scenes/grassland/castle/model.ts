@@ -24,7 +24,7 @@ export interface CastleModel {
 
 const WINDOW_FRAME = 0x4a3324;
 /** Hull barrel: superellipse exponent of the cross-section and plank course height. */
-const HULL_EXP = 2.6;
+export const HULL_EXP = 2.6;
 const HULL_COURSE = 0.5;
 const HULL_SEGMENTS = 40;
 /** Hull radius factor at the bottom, widest point (fraction of height) and rim tumblehome. */

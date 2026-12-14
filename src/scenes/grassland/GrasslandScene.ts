@@ -6,7 +6,7 @@ import { disposeObject3D } from '../../render/dispose';
 import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
 import { followShadow } from '../../render/shadowFollow';
-import { createCastlePlaceholder } from './castlePlaceholder';
+import { Castle } from './castle/Castle';
 import { createClouds } from './clouds';
 import { type GrassField, createGrassField } from './grass';
 import { type Props, createProps } from './props';
@@ -32,7 +32,7 @@ export function createSunLight(): THREE.DirectionalLight {
   return sun;
 }
 
-/** Milestone-1 prototype: watercolour sky and clouds, procedural terrain, wind-blown grass, grey-box castle, boundary wall. */
+/** Milestone-1 prototype: watercolour sky and clouds, procedural terrain, wind-blown grass, the walking castle, boundary wall. */
 export class GrasslandScene implements GameScene {
   readonly id = 'grassland';
   readonly scene = new THREE.Scene();
@@ -44,6 +44,7 @@ export class GrasslandScene implements GameScene {
   private clouds?: ReturnType<typeof createClouds>;
   private grass?: GrassField;
   private props?: Props;
+  private _castle?: Castle;
 
   /** Created in load(); throws before that instead of handing out undefined. */
   get physics(): PhysicsWorld {
@@ -83,11 +84,9 @@ export class GrasslandScene implements GameScene {
     this.scene.add(this.grass.object);
     this.playerPosition.copy(this.getSpawn().position);
 
-    const castle = createCastlePlaceholder(heightAt);
-    this.scene.add(castle.group);
-    for (const c of castle.colliders) {
-      physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0, c.tiltX ?? 0);
-    }
+    // Walks castleRoute; its root must stay at the scene root with an identity transform.
+    this._castle = new Castle(physics, heightAt);
+    this.scene.add(this._castle.object);
 
     this.props = createProps(heightAt, WORLD.seed);
     this.scene.add(this.props.group);
@@ -103,6 +102,9 @@ export class GrasslandScene implements GameScene {
     await precompile(ctx.renderer, this.scene, ctx.camera);
   }
 
+  /** The walking castle (created in load()); undefined before that. */
+  get castle(): Castle | undefined { return this._castle; }
+
   getSpawn(_spawnId?: string): SpawnPoint {
     return { position: new THREE.Vector3(0, heightAt(0, 0), 0), yaw: 0 };
   }
@@ -112,10 +114,14 @@ export class GrasslandScene implements GameScene {
     this.clouds?.update(dt);
     this.grass?.update(elapsed, this.playerPosition);
     this.props?.update(elapsed);
+    this._castle?.update(dt, elapsed, this.playerPosition);
     if (this.sun) followShadow(this.sun, this.playerPosition);
   }
 
   dispose(): void {
+    // Castle first: it removes its kinematic bodies while the physics world is still alive.
+    this._castle?.dispose();
+    this._castle = undefined;
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
     this.props?.dispose();

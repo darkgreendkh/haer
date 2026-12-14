@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import { Input } from './core/Input';
@@ -31,6 +32,22 @@ async function boot(hud: Hud): Promise<void> {
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
       player.attach(scene.physics, spawn);
+      if (params.debug && scene instanceof GrasslandScene) {
+        // Console hooks: __castle.mode / .position / .exitSpawn(); __teleport(x, z, yaw) puts the player on the
+        // ground there; __toCastle() puts the player at the docked castle's exit spawn (facing the door).
+        const castle = scene.castle;
+        Object.assign(window, {
+          __castle: castle,
+          __player: player,
+          __teleport: (x: number, z: number, yaw = 0) =>
+            player.attach(scene.physics, { position: new Vector3(x, heightAt(x, z), z), yaw }),
+          __toCastle: () => {
+            const exit = castle?.exitSpawn();
+            if (exit) player.attach(scene.physics, exit);
+            return exit ?? null;
+          },
+        });
+      }
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
         const pose = stillCameraPose(heightAt);
