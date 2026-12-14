@@ -36,3 +36,16 @@ export const LIGHTING = {
 };
 /** Wildflowers: stem height and head radius ranges in metres (grass is 0.5-0.9 m, so heads clear it). */
 export const FLOWERS = { stemMin: 0.75, stemMax: 1.05, headMin: 0.12, headMax: 0.18, patches: 40, perPatchMin: 80, perPatchMax: 150 };
+
+/** Castle: loop route, walking and leg tuning. Values are initial; adjust after visual checks. */
+export const CASTLE = {
+  seed: 7,
+  route: { centerX: 0, centerZ: -100, radiusX: 80, radiusZ: 50, bandHalfWidth: 14, bandBlend: 30, hillKeep: 0.3 },
+  walkSpeed: 1.2, accel: 0.4, stopRadius: 30, resumeRadius: 45, resumeDelay: 5,
+  kneelTime: 2.5, stairsTime: 2.0,
+  hullBottomWalk: 7.0, hullBottomDocked: 2.4,
+  thighLength: 5.0, shinLength: 5.0, stride: 3.2, swingFraction: 0.2, swingHeight: 1.2, settleTime: 0.6,
+  bodyTiltMaxDeg: 4, bobAmplitude: 0.12, breathAmplitude: 0.05, breathPeriod: 4,
+  stairRiseMax: 0.32, stairDepth: 0.4, stairWidth: 2.4,
+  maxDrawCalls: 40,
+};

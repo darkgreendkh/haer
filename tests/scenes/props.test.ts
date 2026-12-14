@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { WORLD } from '../../src/config';
 import { createProps, scatterPoints } from '../../src/scenes/grassland/props';
-import { CASTLE_X, CASTLE_Z, createHeightFn } from '../../src/scenes/grassland/terrain';
+import { CASTLE } from '../../src/config';
+import { castleRoute } from '../../src/scenes/grassland/castle/route';
+import { createHeightFn } from '../../src/scenes/grassland/terrain';
 
 describe('scatterPoints', () => {
   test('respects minDist, radius and exclusion', () => {
@@ -47,7 +49,7 @@ describe('createProps', () => {
     for (const seed of [WORLD.seed, 1, 2, 3]) {
       for (const c of createProps(heightAt, seed).colliders) {
         expect(Math.hypot(c.center.x, c.center.z)).toBeGreaterThanOrEqual(15);
-        expect(Math.hypot(c.center.x - CASTLE_X, c.center.z - CASTLE_Z)).toBeGreaterThanOrEqual(30);
+        expect(castleRoute.distanceTo(c.center.x, c.center.z)).toBeGreaterThanOrEqual(CASTLE.route.bandHalfWidth + 12);
         expect(Math.hypot(c.center.x, c.center.z)).toBeLessThanOrEqual(WORLD.playableRadius - 10);
       }
     }

@@ -3,6 +3,7 @@ import { beforeAll, expect, test } from 'vitest';
 import { PLAYER, WORLD } from '../../src/config';
 import { mulberry32 } from '../../src/core/random';
 import { PhysicsWorld, initPhysics } from '../../src/physics/PhysicsWorld';
+import { castleRoute } from '../../src/scenes/grassland/castle/route';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from '../../src/scenes/grassland/terrain';
 
 beforeAll(async () => {
@@ -19,10 +20,17 @@ test('different seeds differ', () => {
   expect(createHeightFn(7)(100, 100)).not.toBe(h(100, 100));
 });
 
-test('spawn and castle pads are flat', () => {
+test('spawn pad is flat', () => {
   for (const [x, z] of [[0, 0], [5, 5], [-10, 3]]) expect(Math.abs(h(x, z))).toBeLessThan(0.5);
-  expect(Math.abs(h(0, -60) - h(10, -60))).toBeLessThan(0.5);
-  expect(Math.abs(h(0, -60) - h(0, -80))).toBeLessThan(0.5);
+});
+
+test('the castle walkway is gentle', () => {
+  const hh = createHeightFn(WORLD.seed);
+  for (let s = 0; s < castleRoute.length; s += 1) {
+    const p = castleRoute.pointAt(s), q = castleRoute.pointAt(s + 1);
+    expect(Math.abs(hh(q.x, q.z) - hh(p.x, p.z))).toBeLessThan(Math.tan((8 * Math.PI) / 180));
+    expect(Math.abs(hh(p.x, p.z))).toBeLessThan(2.5);
+  }
 });
 
 test('terrain has real relief in the playable area', () => {

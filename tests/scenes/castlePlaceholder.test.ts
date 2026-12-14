@@ -33,12 +33,12 @@ test('castle is about 20 m tall', () => {
 });
 
 test('player walks up the 6 stairs onto the 1.8 m platform', () => {
-  const p = walkFrom(0, -44, 4);
+  const p = walkFrom(0, -34, 4);
   expect(p.y).toBeGreaterThan(1.75);
   expect(p.y).toBeLessThan(1.85);
 });
 
 test('player walks up the 20 degree ramp', () => {
-  const p = walkFrom(14, -38, 3.2);
+  const p = walkFrom(14, -28, 3.2);
   expect(p.y).toBeGreaterThan(2.6);
 });

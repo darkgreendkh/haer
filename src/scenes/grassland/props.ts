@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLOWERS, WORLD } from '../../config';
+import { CASTLE, FLOWERS, WORLD } from '../../config';
 import { mulberry32 } from '../../core/random';
 import { createPaintedMaterial } from '../../render/painted';
 import { addOutline } from '../../render/outline';
 import { createFlowers } from './flowers';
-import { CASTLE_X, CASTLE_Z, type HeightFn } from './terrain';
+import { castleRoute } from './castle/route';
+import type { HeightFn } from './terrain';
 
 const TREE_COUNT = 30;
 const TREE_MIN_DIST = 12;
@@ -14,7 +15,8 @@ const ROCK_MIN_DIST = 4;
 /** Rocks keep this far from tree trunks. */
 const ROCK_TREE_CLEARANCE = 3;
 const SPAWN_CLEAR_RADIUS = 15;
-const CASTLE_CLEAR_RADIUS = 30;
+/** Castle half-width (about 10 m) plus margin, beyond the route's flattened band. */
+const CASTLE_CLEAR_MARGIN = 12;
 const EDGE_MARGIN = 10;
 /** Flower patches reach about 5 m from their centre, so keep centres further out than props. */
 const FLOWER_EXTRA_CLEARANCE = 6;
@@ -49,11 +51,11 @@ export function scatterPoints(
   return pts;
 }
 
-/** True where nothing may be placed: the spawn clearing, the castle pad and the outer rim. */
+/** True where nothing may be placed: the spawn clearing, the castle's route and the outer rim. */
 function excluded(x: number, z: number, extra = 0): boolean {
   return (
     Math.hypot(x, z) < SPAWN_CLEAR_RADIUS + extra ||
-    Math.hypot(x - CASTLE_X, z - CASTLE_Z) < CASTLE_CLEAR_RADIUS + extra ||
+    castleRoute.distanceTo(x, z) < CASTLE.route.bandHalfWidth + CASTLE_CLEAR_MARGIN + extra ||
     Math.hypot(x, z) > WORLD.playableRadius - EDGE_MARGIN - extra
   );
 }

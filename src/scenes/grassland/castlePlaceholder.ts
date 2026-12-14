@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { castleRoute } from './castle/route';
 import { addOutline } from '../../render/outline';
 import { createPaintedMaterial } from '../../render/painted';
 
@@ -21,12 +22,17 @@ export function createCastlePlaceholder(
   heightAt: (x: number, z: number) => number,
 ): { group: THREE.Group; colliders: PlaceholderCollider[] } {
   const colliders: PlaceholderCollider[] = [];
+  // Temporary: the blocks were laid out around (0, -60); shift them onto the route start (Task 6 deletes this file).
+  const start = castleRoute.pointAt(0);
+  const dx = start.x - 0;
+  const dz = start.z - -60;
+  const ground = (x: number, z: number) => heightAt(x + dx, z + dz);
   const box = (cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, extra: Partial<PlaceholderCollider> = {}) => {
-    colliders.push({ center: new THREE.Vector3(cx, cy, cz), halfExtents: new THREE.Vector3(hx, hy, hz), ...extra });
+    colliders.push({ center: new THREE.Vector3(cx + dx, cy, cz + dz), halfExtents: new THREE.Vector3(hx, hy, hz), ...extra });
   };
 
   // Main blocks, total height about 20 m.
-  const base = heightAt(0, -60);
+  const base = ground(0, -60);
   box(0, base + 5, -62, 10, 5, 6);
   box(0, base + 10, -64, 4, 10, 4);
   box(-9, base + 7, -60, 2.5, 7, 2.5);
@@ -34,7 +40,7 @@ export function createCastlePlaceholder(
   box(5, base + 13, -62, 2, 3, 2);
 
   // Front platform (top 1.8 m) and the stairs leading up to it.
-  const stairBase = heightAt(0, -52);
+  const stairBase = ground(0, -52);
   box(0, stairBase + 0.9, -54.5, 3, 0.9, 1.5);
   for (let k = 1; k <= STEP_COUNT; k++) {
     const h = STEP_H * k;
@@ -44,7 +50,7 @@ export function createCastlePlaceholder(
   }
 
   // Ramp rising toward -Z, with a landing at its top.
-  const rampBase = heightAt(14, -45);
+  const rampBase = ground(14, -45);
   const theta = (RAMP_DEG * Math.PI) / 180;
   const halfLen = 4;
   const halfThick = 0.15;

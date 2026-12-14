@@ -1,14 +1,12 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { WORLD } from '../../config';
+import { CASTLE, WORLD } from '../../config';
 import { mulberry32 } from '../../core/random';
+import { castleRoute } from './castle/route';
 
 export type HeightFn = (x: number, z: number) => number;
 
-export const CASTLE_X = 0;
-export const CASTLE_Z = -60;
-const CASTLE_FLAT_RADIUS = 25;
-/** Distance over which a flattened pad blends back into the hills (kept wide so slopes stay gentle). */
+/** Distance over which the spawn pad blends back into the hills (kept wide so slopes stay gentle). */
 const PAD_BLEND = 40;
 /** The rim starts rising well inside the playable radius so the boundary wall (r = 320) stands on ground steeper than the climb limit. */
 const HILL_START = 270;
@@ -23,7 +21,7 @@ function smoothstep(a: number, b: number, v: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Rolling hills (about +-6 m) with flat spawn and castle pads and a mountain rim that starts rising at r = 270 (so the boundary wall at 320 stands on a steep slope). */
+/** Rolling hills (about +-6 m) with a flat spawn pad, a calmer castle walkway and a mountain rim that starts rising at r = 270 (so the boundary wall at 320 stands on a steep slope). */
 export function createHeightFn(seed: number): HeightFn {
   const rand = mulberry32(seed);
   const broad = createNoise2D(rand);
@@ -31,11 +29,8 @@ export function createHeightFn(seed: number): HeightFn {
   return (x, z) => {
     const hills = 5.5 * broad(x / 130, z / 130) + 2 * fine(x / 45, z / 45);
     const spawnW = smoothstep(WORLD.spawnFlatRadius, WORLD.spawnFlatRadius + PAD_BLEND, Math.hypot(x, z));
-    const castleW = smoothstep(
-      CASTLE_FLAT_RADIUS,
-      CASTLE_FLAT_RADIUS + PAD_BLEND,
-      Math.hypot(x - CASTLE_X, z - CASTLE_Z),
-    );
+    const { bandHalfWidth, bandBlend, hillKeep } = CASTLE.route;
+    const castleW = hillKeep + (1 - hillKeep) * smoothstep(bandHalfWidth, bandHalfWidth + bandBlend, castleRoute.distanceTo(x, z));
     const rim = HILL_LIFT * smoothstep(HILL_START, HILL_END, Math.hypot(x, z));
     const hillsW = 1 - smoothstep(HILLS_FADE_START, HILLS_FADE_END, Math.hypot(x, z));
     return hills * spawnW * castleW * hillsW + rim;
