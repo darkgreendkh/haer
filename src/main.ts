@@ -5,6 +5,7 @@ import type { FrameContext, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
+import { yieldFrame } from './core/yieldFrame';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
@@ -47,6 +48,11 @@ async function boot(hud: Hud): Promise<void> {
     camera: engine.camera,
     renderTarget: postfx.sceneTarget,
     goTo: (id, spawnId) => { void manager.goTo(id, spawnId).catch(console.error); },
+    preload: (id) => { void manager.preload(id); },
+    isReady: (id) => manager.isReady(id),
+    release: (id) => { manager.release(id); },
+    has: (id) => manager.has(id),
+    yieldFrame,
   };
 
   manager = new SceneManager({
@@ -69,6 +75,7 @@ async function boot(hud: Hud): Promise<void> {
         }
       }
     },
+    onSwap: () => {},
   });
   void fader.out(0); // opaque while the first scene loads; the loading text sits above it
   postfx.warmUp();

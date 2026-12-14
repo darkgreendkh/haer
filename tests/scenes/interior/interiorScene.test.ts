@@ -14,7 +14,17 @@ beforeAll(async () => {
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1000);
 
 function makeCtx(goTo: (id: string, spawnId?: string) => void = () => {}): SceneContext {
-  return { renderer: {} as THREE.WebGLRenderer, camera, renderTarget: null, goTo };
+  return {
+    renderer: {} as THREE.WebGLRenderer,
+    camera,
+    renderTarget: null,
+    goTo,
+    preload: () => {},
+    isReady: () => false,
+    release: () => {},
+    has: () => false,
+    yieldFrame: () => Promise.resolve(),
+  };
 }
 
 function walkPath(

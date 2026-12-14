@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { Interactable } from '../interact/Interactable';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
+import type { Portal } from '../portal/Portal';
 
 export interface SpawnPoint { position: THREE.Vector3; yaw: number }
 
@@ -20,6 +21,15 @@ export interface SceneContext {
   renderTarget: THREE.WebGLRenderTarget | null;
   /** Asks the manager to switch scenes (ignored while a switch is running). */
   goTo(id: string, spawnId?: string): void;
+  /** Starts loading `id` in the background (no fade). No-op if it is resident or already loading. */
+  preload(id: string): void;
+  /** True once `id` has finished loading and is resident. */
+  isReady(id: string): boolean;
+  /** Disposes `id` if it is resident and not current; cancels a pending load. */
+  release(id: string): void;
+  has(id: string): boolean;
+  /** Resolves on a later macrotask; scenes that may load in the background await it between build stages. */
+  yieldFrame(): Promise<void>;
 }
 
 export interface StillPose {
@@ -46,10 +56,12 @@ export interface GameScene {
   dispose(): void;
   /** Things the crosshair can pick. */
   readonly interactables?: readonly Interactable[];
+  /** Seamless doorway portals in this scene. */
+  readonly portals?: readonly Portal[];
   /** Fixed camera for ?still=1. */
   stillPose?(): StillPose;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
 }
 
-export type SceneFactory = () => GameScene;
+export type SceneFactory = () => GameScene | Promise<GameScene>;

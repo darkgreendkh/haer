@@ -35,6 +35,7 @@ test('boot: loading text is visible during load and hidden before fader.in; no f
   const mgr = new SceneManager({
     fader, context: {} as SceneContext,
     onEnter: () => { hud.setLoading(null); },
+    onSwap: () => {},
   });
   mgr.register('s', () => scene);
   hud.setLoading(LOADING_TEXT);
