@@ -89,6 +89,13 @@ export class Gait {
               this.start[i].z = (foot.z - sNow * this.target.z) / (1 - sNow);
             }
           }
+          else if (walking !== this.wasWalking && this.progress[i] < 1) {
+            // swing target changes between walking (rest + stride/2) and settling (rest):
+            // re-base so the foot continues smoothly from where it is
+            const sp = this.progress[i];
+            this.start[i].x = (foot.x - sp * this.target.x) / (1 - sp);
+            this.start[i].z = (foot.z - sp * this.target.z) / (1 - sp);
+          }
           this.placeSwing(i, sNow);
         } else if (this.swinging[i]) {
           this.placeSwing(i, 1); // finish the swing exactly at the landing spot, on the ground

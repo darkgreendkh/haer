@@ -98,7 +98,7 @@ test('feet advance with the castle (net travel matches distance)', () => {
   // planted feet lag at most ~one stride behind rest and lead by at most stride/2 (+ a swing's worth of drift)
   for (let i = 0; i < 4; i++) {
     const off = w.gait.feet[i].x - w.legs()[i].rest.x;
-    expect(off).toBeLessThan(CASTLE.stride / 2 + 0.2); expect(off).toBeGreaterThan(-CASTLE.stride * 0.8 - 0.2);
+    expect(off).toBeLessThan(CASTLE.stride / 2 + 0.2); expect(off).toBeGreaterThan(-CASTLE.stride * 0.4 - 0.2);
   }
 });
 for (const dt of [1 / 60, 0.1]) {
@@ -151,4 +151,31 @@ test('settles all feet after stopping', () => {
   const before = w.gait.feet.map((f) => f.clone());
   for (let t = 0; t < 1; t += 1 / 60) w.step(0);
   w.gait.feet.forEach((f, i) => expect(f.distanceTo(before[i])).toBe(0));
+});
+
+function stopMidSwing(w: ReturnType<typeof walker>) {
+  let mid = false;
+  for (let t = 0; t < 60 && !mid; t += 1 / 60) {
+    w.step(CASTLE.walkSpeed);
+    mid = [0, 1, 2, 3].some((i) => w.gait.swingProgress(i) > 0.5 && w.gait.swingProgress(i) < 0.7);
+  }
+  expect(mid).toBe(true);
+}
+function maxJump(w: ReturnType<typeof walker>, frames: number, speed: (n: number) => number) {
+  let prev = w.gait.feet.map((f) => f.clone()), worst = 0;
+  for (let n = 0; n < frames; n++) {
+    w.step(speed(n));
+    w.gait.feet.forEach((f, i) => { worst = Math.max(worst, f.distanceTo(prev[i])); prev[i].copy(f); });
+  }
+  return worst;
+}
+test('stopping mid-swing continues smoothly (no single-frame jump)', () => {
+  const w = walker(); stopMidSwing(w);
+  expect(maxJump(w, 60, () => 0)).toBeLessThan(0.3);
+  expect(w.gait.allPlanted).toBe(true);
+});
+test('stopping mid-swing then resuming before settle completes does not pop', () => {
+  const w = walker(); stopMidSwing(w);
+  // stop for a few frames (settle not finished), then walk again
+  expect(maxJump(w, 20, (n) => (n < 5 ? 0 : CASTLE.walkSpeed))).toBeLessThan(0.3);
 });
