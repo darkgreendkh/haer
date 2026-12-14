@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector2, Vector3 } from 'three';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import type { FrameContext, SceneContext } from './core/GameScene';
@@ -9,6 +9,7 @@ import { yieldFrame } from './core/yieldFrame';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
+import { PortalSystem } from './portal/PortalSystem';
 import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
 import { GrasslandScene } from './scenes/grassland/GrasslandScene';
@@ -30,9 +31,15 @@ async function boot(hud: Hud): Promise<void> {
   const fader = new DomFader(document.body);
   const player = new PlayerController(engine.camera);
   const postfx = new PostFX(engine.renderer, engine.camera);
+  const portals = new PortalSystem(engine.renderer);
+  const initSize = engine.renderer.getSize(new Vector2());
+  portals.setSize(initSize.x, initSize.y, engine.renderer.getPixelRatio());
   const interaction = new InteractionSystem(hud);
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
-  engine.onResize((w, h) => postfx.setSize(w, h));
+  engine.onResize((w, h) => {
+    postfx.setSize(w, h);
+    portals.setSize(w, h, engine.renderer.getPixelRatio());
+  });
 
   const stillFeet = new Vector3();
   const frame: FrameContext = {
@@ -62,6 +69,7 @@ async function boot(hud: Hud): Promise<void> {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
       interaction.clear();
       player.attach(scene.physics, spawn);
+      portals.resetCrossing(player.position);
       if (params.debug) debugHooks.install(scene.debugHooks?.(player) ?? {});
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
@@ -75,7 +83,11 @@ async function boot(hud: Hud): Promise<void> {
         }
       }
     },
-    onSwap: () => {},
+    onSwap: (scene, at, portalId) => {
+      interaction.clear();
+      player.transfer(scene.physics, at, scene.getSpawn(portalId));
+      if (params.debug) debugHooks.install(scene.debugHooks?.(player) ?? {});
+    },
   });
   void fader.out(0); // opaque while the first scene loads; the loading text sits above it
   postfx.warmUp();
@@ -96,16 +108,24 @@ async function boot(hud: Hud): Promise<void> {
     window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
   }
 
+  const resident = (id: string) => manager.resident(id);
+
   engine.start((dt, elapsed) => {
-    const cur = manager.current;
+    let cur = manager.current;
     if (!cur) return;
     if (!params.still) {
       player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked && !manager.busy);
       cur.physics.step(dt);
+      const crossing = portals.checkCrossing(cur, player.position, player.yaw, resident);
+      if (crossing && manager.swap(crossing.sceneId, crossing.at, crossing.portalId)) {
+        portals.resetCrossing(player.position);
+        cur = manager.current!;
+      }
     }
     frame.dt = dt;
     frame.elapsed = elapsed;
     cur.update(frame);
+    portals.updateRemote(cur, frame, resident);
     if (!params.still) {
       interaction.update(
         engine.camera,
@@ -117,6 +137,7 @@ async function boot(hud: Hud): Promise<void> {
     }
     postfx.setScene(cur.scene);
     if (debug) engine.renderer.info.reset();
+    portals.render(cur, engine.camera, resident);
     postfx.render();
     if (debug) debug.frame(dt, engine.renderer.info.render.calls, engine.renderer.info.render.triangles);
   });
