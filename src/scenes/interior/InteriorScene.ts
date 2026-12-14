@@ -12,6 +12,7 @@ import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
 import { HORIZON_COLOR } from '../grassland/sky';
 import { createBackdrop } from './backdrop';
+import { createHall, type RoomBuild } from './hall';
 import { INTERIOR_PALETTE, createLayout, type Layout, type RoomId, type ShellBox, type ShellGroup } from './layout';
 
 const OUTLINE_BASE: Record<ShellGroup, number> = {
@@ -154,7 +155,28 @@ export class InteriorScene implements GameScene {
     // Inside front door (hinged at its left edge; swings open and exits to grassland porch)
     this.setupFrontDoor(layout, ctx);
 
+    // Room furnishings, lights, colliders, and interactables
+    this.mountRoom(createHall(layout), physics);
+
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
+  }
+
+  private mountRoom(room: RoomBuild, physics: PhysicsWorld): void {
+    this.scene.add(room.group);
+    for (const light of room.lights) this.scene.add(light);
+    for (const item of room.interactables) this.addInteractable(item);
+    if (room.colliders) {
+      for (const c of room.colliders) {
+        physics.addBox(
+          { x: c.center[0], y: c.center[1], z: c.center[2] },
+          { x: c.size[0] / 2, y: c.size[1] / 2, z: c.size[2] / 2 },
+          c.rotY ?? 0,
+          c.tiltX ?? 0,
+        );
+      }
+    }
+    this.updaters.push((dt, elapsed) => room.update(dt, elapsed));
+    this.disposers.push(() => room.dispose());
   }
 
   private setupFrontDoor(layout: Layout, ctx: SceneContext): void {
