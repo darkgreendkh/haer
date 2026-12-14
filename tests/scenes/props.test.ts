@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { WORLD } from '../../src/config';
 import { createProps, scatterPoints } from '../../src/scenes/grassland/props';
-import { CASTLE } from '../../src/config';
+import { CASTLE, WORLD } from '../../src/config';
 import { castleRoute } from '../../src/scenes/grassland/castle/route';
 import { createHeightFn } from '../../src/scenes/grassland/terrain';
 

@@ -8,14 +8,17 @@ export interface Route {
   pointAt(s: number, out?: THREE.Vector3): THREE.Vector3;
   /** Yaw along the direction of travel (yaw 0 faces -Z, increasing yaw turns left). */
   yawAt(s: number): number;
-  /** Approximate horizontal distance to the curve in O(1). */
-  distanceTo(x: number, z: number): number;
+  /**
+   * Approximate horizontal distance to the curve in O(1). With `cutoff`, a cheap lower bound is tested first and,
+   * if it already reaches the cutoff, a value >= cutoff (not the exact distance) is returned.
+   */
+  distanceTo(x: number, z: number, cutoff?: number): number;
 }
 
 const SEGMENTS = 1024;
 const SUBSTEPS = 16;
-const NEWTON_STEPS = 4;
-const COARSE = 32;
+const NEWTON_STEPS = 2;
+const COARSE = 12;
 
 /** Ellipse (cx + rx sin t, cz + rz cos t), arc-length parameterised through a 1024-segment lookup table. */
 export function createRoute(cfg: typeof CASTLE.route = CASTLE.route): Route {
@@ -40,6 +43,13 @@ export function createRoute(cfg: typeof CASTLE.route = CASTLE.route): Route {
   }
   const length = sTable[SEGMENTS];
 
+  const coarseSin = new Float64Array(COARSE);
+  const coarseCos = new Float64Array(COARSE);
+  for (let i = 0; i < COARSE; i++) {
+    coarseSin[i] = Math.sin((i / COARSE) * Math.PI * 2);
+    coarseCos[i] = Math.cos((i / COARSE) * Math.PI * 2);
+  }
+  const minRadius = Math.min(rx, rz);
   const speed = (t: number): number => Math.hypot(rx * Math.cos(t), rz * Math.sin(t));
 
   /** Curve parameter t for arc length s (already wrapped into [0, length)). */
@@ -76,22 +86,27 @@ export function createRoute(cfg: typeof CASTLE.route = CASTLE.route): Route {
       const dz = -rz * Math.sin(t);
       return Math.atan2(-dx, -dz);
     },
-    distanceTo(x, z) {
+    distanceTo(x, z, cutoff) {
       // Coarse scan of COARSE parameters picks the best start (avoids far-side saddles inside the ellipse),
       // then Newton steps on the squared distance refine it. A fixed amount of work, so O(1).
       const dx0 = x - cx;
       const dz0 = z - cz;
-      let t = 0;
+      if (cutoff !== undefined) {
+        // |q - 1| * min(rx, rz) lower-bounds the true distance, where q is the elliptical radius.
+        const bound = Math.abs(Math.hypot(dx0 / rx, dz0 / rz) - 1) * minRadius;
+        if (bound >= cutoff) return bound;
+      }
+      let bi = 0;
       let best = Infinity;
       for (let i = 0; i < COARSE; i++) {
-        const tc = (i / COARSE) * Math.PI * 2;
-        const d2 = (dx0 - rx * Math.sin(tc)) ** 2 + (dz0 - rz * Math.cos(tc)) ** 2;
+        const d2 = (dx0 - rx * coarseSin[i]) ** 2 + (dz0 - rz * coarseCos[i]) ** 2;
         if (d2 < best) {
           best = d2;
-          t = tc;
+          bi = i;
         }
       }
       const coarse = Math.sqrt(best);
+      let t = (bi / COARSE) * Math.PI * 2;
       for (let k = 0; k < NEWTON_STEPS; k++) {
         const sn = Math.sin(t);
         const cs = Math.cos(t);

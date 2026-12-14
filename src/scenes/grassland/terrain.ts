@@ -30,7 +30,7 @@ export function createHeightFn(seed: number): HeightFn {
     const hills = 5.5 * broad(x / 130, z / 130) + 2 * fine(x / 45, z / 45);
     const spawnW = smoothstep(WORLD.spawnFlatRadius, WORLD.spawnFlatRadius + PAD_BLEND, Math.hypot(x, z));
     const { bandHalfWidth, bandBlend, hillKeep } = CASTLE.route;
-    const castleW = hillKeep + (1 - hillKeep) * smoothstep(bandHalfWidth, bandHalfWidth + bandBlend, castleRoute.distanceTo(x, z));
+    const castleW = hillKeep + (1 - hillKeep) * smoothstep(bandHalfWidth, bandHalfWidth + bandBlend, castleRoute.distanceTo(x, z, bandHalfWidth + bandBlend));
     const rim = HILL_LIFT * smoothstep(HILL_START, HILL_END, Math.hypot(x, z));
     const hillsW = 1 - smoothstep(HILLS_FADE_START, HILLS_FADE_END, Math.hypot(x, z));
     return hills * spawnW * castleW * hillsW + rim;

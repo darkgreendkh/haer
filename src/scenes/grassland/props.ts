@@ -55,7 +55,8 @@ export function scatterPoints(
 function excluded(x: number, z: number, extra = 0): boolean {
   return (
     Math.hypot(x, z) < SPAWN_CLEAR_RADIUS + extra ||
-    castleRoute.distanceTo(x, z) < CASTLE.route.bandHalfWidth + CASTLE_CLEAR_MARGIN + extra ||
+    castleRoute.distanceTo(x, z, CASTLE.route.bandHalfWidth + CASTLE_CLEAR_MARGIN + extra) <
+      CASTLE.route.bandHalfWidth + CASTLE_CLEAR_MARGIN + extra ||
     Math.hypot(x, z) > WORLD.playableRadius - EDGE_MARGIN - extra
   );
 }

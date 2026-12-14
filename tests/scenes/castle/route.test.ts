@@ -48,3 +48,17 @@ test('distanceTo is within 2 m of brute force near the curve', () => {
 test('castleState starts undocked at s = 0', () => {
   expect(castleState).toEqual({ routeS: 0, docked: false });
 });
+
+test('distanceTo never underestimates by more than 2 m, also far away and inside the ellipse; cutoff gives >= cutoff', () => {
+  const pts = Array.from({ length: 4096 }, (_, i) => castleRoute.pointAt((i / 4096) * castleRoute.length));
+  const rand = mulberry32(11);
+  for (let n = 0; n < 400; n++) {
+    const x = (rand() - 0.5) * 600, z = -100 + (rand() - 0.5) * 600;
+    const brute = Math.min(...pts.map((q) => Math.hypot(q.x - x, q.z - z)));
+    expect(castleRoute.distanceTo(x, z)).toBeGreaterThanOrEqual(brute - 2);
+    const cutoff = 44;
+    const d = castleRoute.distanceTo(x, z, cutoff);
+    if (brute > cutoff + 2) expect(d).toBeGreaterThanOrEqual(cutoff);
+    else if (brute < cutoff - 2) expect(Math.abs(d - brute)).toBeLessThanOrEqual(2);
+  }
+});
