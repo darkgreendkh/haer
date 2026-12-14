@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { CASTLE } from '../../../src/config';
-import { EYE_DIST, EYE_DY, EYE_FACING, createBlueprint, type PartKind } from '../../../src/scenes/grassland/castle/blueprint';
+import { EYE_DIST, EYE_DY, EYE_FACING, EYE_MIRROR_X, bowFacing, createBlueprint, type PartKind } from '../../../src/scenes/grassland/castle/blueprint';
 
 test('blueprint is deterministic', () => expect(createBlueprint(7)).toEqual(createBlueprint(7)));
 test('blueprint has the expected building mix', () => {
@@ -30,9 +30,14 @@ test('no two windows sit side by side facing the same way (no eye pairs), across
     for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) {
       const a = w[i], b = w[j];
       const facing = Math.abs(Math.atan2(Math.sin(a.rotationY - b.rotationY), Math.cos(a.rotationY - b.rotationY)));
-      const pair = facing < EYE_FACING && Math.abs(a.position[1] - b.position[1]) < EYE_DY
+      const sameHeight = Math.abs(a.position[1] - b.position[1]) < EYE_DY;
+      const pair = facing < EYE_FACING && sameHeight
         && Math.hypot(a.position[0] - b.position[0], a.position[2] - b.position[2]) < EYE_DIST;
+      // Bow-facing windows mirrored about x = 0 would frame the centred door below like a face.
+      const mirrored = sameHeight && bowFacing(a.rotationY) && bowFacing(b.rotationY)
+        && Math.abs(a.position[0] + b.position[0]) < EYE_MIRROR_X;
       expect(pair, `seed ${seed} windows ${i}/${j}`).toBe(false);
+      expect(mirrored, `seed ${seed} mirrored bow windows ${i}/${j}`).toBe(false);
     }
   }
 });

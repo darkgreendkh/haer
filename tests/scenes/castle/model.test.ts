@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { CASTLE } from '../../../src/config';
 import { createBlueprint } from '../../../src/scenes/grassland/castle/blueprint';
-import { createCastleModel } from '../../../src/scenes/grassland/castle/model';
+import {
+  barrelGeometry, createCastleModel, partGeometry, prismGeometry, stringerGeometry,
+} from '../../../src/scenes/grassland/castle/model';
 
 test('model stays within the draw call budget', () => {
   const m = createCastleModel(createBlueprint(7));
@@ -54,4 +56,58 @@ test('windows glow above the bloom threshold without blowing out', () => {
   expect(lum).toBeGreaterThan(0.85); expect(lum).toBeLessThan(1.5);
   expect(c.r).toBeGreaterThan(c.g); expect(c.g).toBeGreaterThan(c.b);     // warm, not white
   m.dispose();
+});
+
+/**
+ * For a closed convex piece around `centre`: every triangle's winding normal points away from the centre (so front
+ * faces are outside and the outline shell grows outward), and the stored vertex normals agree with the winding.
+ */
+function expectOutwardFaces(geo: THREE.BufferGeometry, centre: THREE.Vector3, label: string): void {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.getAttribute('position'), nrm = g.getAttribute('normal');
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), v = new THREE.Vector3();
+  let faces = 0;
+  for (let i = 0; i < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); c.fromBufferAttribute(pos, i + 2);
+    n.subVectors(b, a).cross(v.subVectors(c, a));
+    if (n.lengthSq() < 1e-14) continue;
+    faces++;
+    const centroid = a.clone().add(b).add(c).multiplyScalar(1 / 3);
+    expect(n.dot(centroid.sub(centre)), `${label} face ${i / 3} winds inward`).toBeGreaterThan(0);
+    for (let k = 0; k < 3; k++) expect(v.fromBufferAttribute(nrm, i + k).dot(n), `${label} face ${i / 3} normal`).toBeGreaterThan(0);
+  }
+  expect(faces).toBeGreaterThan(0);
+}
+
+function vertexMean(geo: THREE.BufferGeometry): THREE.Vector3 {
+  const pos = geo.getAttribute('position'), m = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) m.add(v.fromBufferAttribute(pos, i));
+  return m.multiplyScalar(1 / pos.count);
+}
+
+test('custom primitives wind outward: gable prism, hull barrel, stair stringer', () => {
+  const prism = prismGeometry();
+  expectOutwardFaces(prism, new THREE.Vector3(0, -1 / 6, 0), 'prism');
+  for (const size of [[14, 5, 18], [1.9, 1.5, 1.9]] as Array<[number, number, number]>) {
+    expectOutwardFaces(barrelGeometry(size, new THREE.Color(0x8a5a3a)), new THREE.Vector3(), `barrel ${size}`);
+  }
+  for (const [steps, rise] of [[8, 0.3], [1, 0.2], [12, 0.31]]) {
+    const s = stringerGeometry(steps, rise, 1.13);
+    expectOutwardFaces(s, vertexMean(s), `stringer ${steps}x${rise}`);
+  }
+});
+test('every blueprint part is built with outward faces around its own centre', () => {
+  for (const p of createBlueprint(7).parts) {
+    expectOutwardFaces(partGeometry(p), new THREE.Vector3(...p.position), `${p.kind}/${p.shape}`);
+  }
+});
+test('leg bones share one outline shell per bone kind across the four legs', () => {
+  const m = createCastleModel(createBlueprint(7));
+  for (const part of ['thigh', 'shin', 'foot'] as const) {
+    const shells = new Set(m.legs.map((l) => (l[part].children.find((c) => c.name === 'outline') as THREE.Mesh).geometry));
+    expect(shells.size).toBe(1);
+  }
+  const parent = new THREE.Group(); parent.add(m.root, m.legs[0].thigh);
+  m.dispose();
+  expect(parent.children).toHaveLength(0);
 });

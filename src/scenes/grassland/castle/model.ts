@@ -22,8 +22,6 @@ export interface CastleModel {
   dispose(): void;
 }
 
-/** Window glow: base colour times this, so luminance (about 1.05) clears the 0.85 bloom threshold softly. */
-const WINDOW_GLOW = 1.7;
 const WINDOW_FRAME = 0x4a3324;
 /** Hull barrel: superellipse exponent of the cross-section and plank course height. */
 const HULL_EXP = 2.6;
@@ -45,6 +43,8 @@ const LEG_BRONZE = 0xa8743f;
 const LEG_IRON = 0x5c5650;
 const LEG_STEEL = 0xb9b4aa;
 const STAIR_WOOD = 0x9c6b46;
+const STRINGER_T = 0.14;
+const RIVET_RADIUS = 0.07;
 const STAIR_IRON = 0x4f4a45;
 
 /** Merge groups: which mesh each part kind joins. Windows are a separate unlit mesh. */
@@ -77,15 +77,15 @@ function coloured(geo: THREE.BufferGeometry, color: number | THREE.Color): THREE
   return g;
 }
 
-/** Gable prism in a unit box: ridge along X at y = +0.5, eaves at y = -0.5, z = +-0.5. Flat-shaded. */
-function prismGeometry(): THREE.BufferGeometry {
+/** Gable prism in a unit box: ridge along X at y = +0.5, eaves at y = -0.5, z = +-0.5. Flat-shaded, CCW outward. */
+export function prismGeometry(): THREE.BufferGeometry {
   const A = [-0.5, -0.5, -0.5], B = [-0.5, -0.5, 0.5], C = [-0.5, 0.5, 0];
   const D = [0.5, -0.5, -0.5], E = [0.5, -0.5, 0.5], F = [0.5, 0.5, 0];
   const tris = [
-    [A, C, B], [D, E, F], // gable ends
-    [B, C, F], [B, F, E], // +Z slope
-    [A, D, F], [A, F, C], // -Z slope
-    [A, B, E], [A, E, D], // bottom
+    [A, B, C], [D, F, E], // gable ends
+    [B, F, C], [B, E, F], // +Z slope
+    [A, F, D], [A, C, F], // -Z slope
+    [A, E, B], [A, D, E], // bottom
   ];
   const pos = new Float32Array(tris.length * 9);
   tris.forEach((t, i) => t.forEach((v, j) => pos.set(v, i * 9 + j * 3)));
@@ -114,7 +114,7 @@ export function hullProfile(t: number): number {
  * ring band with smooth normals around, so the toon ramp shades the courses as separate planks. Courses alternate
  * two wood tones; tall barrels get copper bands at the rim and about a third of the way up. Flat bottom and deck.
  */
-function barrelGeometry(size: [number, number, number], color: THREE.Color): THREE.BufferGeometry {
+export function barrelGeometry(size: [number, number, number], color: THREE.Color): THREE.BufferGeometry {
   const [w, h, l] = size;
   const courses = Math.max(2, Math.round(h / HULL_COURSE));
   const copper = new THREE.Color(PALETTE.copper);
@@ -174,7 +174,7 @@ const _p = new THREE.Vector3();
 const _yAxis = new THREE.Vector3(0, 1, 0);
 
 /** Geometry for one blueprint part, in hull-local space, with vertex colours. */
-function partGeometry(p: Part): THREE.BufferGeometry {
+export function partGeometry(p: Part): THREE.BufferGeometry {
   const color = new THREE.Color(p.color);
   let g: THREE.BufferGeometry;
   let scale: [number, number, number] = p.size;
@@ -215,20 +215,20 @@ function mergeOrThrow(pieces: THREE.BufferGeometry[], what: string): THREE.Buffe
   return g;
 }
 
-/** A ring of round rivet heads around the Y axis at height y. */
+/** A ring of rivet heads (8-triangle octahedra) around the Y axis at height y. */
 function rivetRing(out: THREE.BufferGeometry[], radius: number, y: number, count: number, color: number): void {
   for (let k = 0; k < count; k++) {
     const a = (k / count) * Math.PI * 2;
-    out.push(at(new THREE.SphereGeometry(0.065, 6, 4), color, Math.cos(a) * radius, y, Math.sin(a) * radius));
+    out.push(at(new THREE.OctahedronGeometry(RIVET_RADIUS), color, Math.cos(a) * radius, y, Math.sin(a) * radius));
   }
 }
 
 /**
  * One leg bone along -Y from the proximal joint (y = 0) to the distal joint (y = -length): a tapered beam with
- * brass collars and rivets, and a hydraulic piston (barrel, rod, mounting lugs) on the local +Z side.
+ * collars (optionally riveted), and a hydraulic piston (barrel, rod, mounting lugs) on the local +Z side.
  */
 function boneGeometry(length: number, rTop: number, rBottom: number, beamColor: number, collarColor: number,
-  topBall: number, bottomBall: number, collars: number[]): THREE.BufferGeometry {
+  topBall: number, bottomBall: number, collars: number[], rivets: boolean): THREE.BufferGeometry {
   const out: THREE.BufferGeometry[] = [];
   out.push(at(new THREE.CylinderGeometry(rTop, rBottom, length, 12), beamColor, 0, -length / 2, 0));
   if (topBall > 0) out.push(at(new THREE.SphereGeometry(topBall, 14, 10), PALETTE.brass, 0, 0, 0));
@@ -236,7 +236,7 @@ function boneGeometry(length: number, rTop: number, rBottom: number, beamColor: 
   for (const f of collars) {
     const r = rTop + (rBottom - rTop) * f + 0.08;
     out.push(at(new THREE.CylinderGeometry(r, r, 0.24, 12), collarColor, 0, -length * f, 0));
-    rivetRing(out, r + 0.01, -length * f, 8, LEG_IRON);
+    if (rivets) rivetRing(out, r + 0.01, -length * f, 8, LEG_IRON);
   }
   // Piston: barrel on the upper half, polished rod below, lugs tying both ends to the beam.
   const off = rTop + 0.26;
@@ -269,24 +269,30 @@ function footGeometry(): THREE.BufferGeometry {
  */
 function stairsGeometry(steps: number, rise: number): THREE.BufferGeometry {
   const d = CASTLE.stairDepth, w = CASTLE.stairWidth;
-  const stringerT = 0.14;
   const t = Math.min(0.1, rise * 0.6);
   const out: THREE.BufferGeometry[] = [];
   for (let k = 1; k <= steps; k++) {
-    out.push(at(new THREE.BoxGeometry(w - 2 * stringerT, t, d), STAIR_WOOD, 0, -(k - 1) * rise - t / 2, -(k - 0.5) * d));
+    out.push(at(new THREE.BoxGeometry(w - 2 * STRINGER_T, t, d), STAIR_WOOD, 0, -(k - 1) * rise - t / 2, -(k - 0.5) * d));
   }
-  for (const sx of [-1, 1]) {
-    const g = new THREE.BoxGeometry(1, 1, 1);
-    const pos = g.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      const u = 0.5 - pos.getZ(i); // 0 at the hinge, 1 at the far end
-      const top = -u * (steps - 1) * rise;
-      pos.setXYZ(i, sx * (w / 2 - stringerT / 2) + pos.getX(i) * stringerT, pos.getY(i) > 0 ? top : top - rise, -u * steps * d);
-    }
-    g.computeVertexNormals();
-    out.push(coloured(g, STAIR_IRON));
-  }
+  for (const sx of [-1, 1]) out.push(coloured(stringerGeometry(steps, rise, sx * (w / 2 - STRINGER_T / 2)), STAIR_IRON));
   return mergeOrThrow(out, 'stairs');
+}
+
+/**
+ * One stair stringer centred on x: a sheared box whose top edge runs from the hinge (0, 0, 0) to
+ * (y = -(steps - 1) * rise, z = -steps * depth), one rise deep, so its far bottom corner is at y = -steps * rise.
+ */
+export function stringerGeometry(steps: number, rise: number, x: number): THREE.BufferGeometry {
+  const d = CASTLE.stairDepth;
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const u = 0.5 - pos.getZ(i); // 0 at the hinge, 1 at the far end
+    const top = -u * (steps - 1) * rise;
+    pos.setXYZ(i, x + pos.getX(i) * STRINGER_T, pos.getY(i) > 0 ? top : top - rise, -u * steps * d);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Window extras merged into the walls: a dark frame behind the glass, a cross mullion in front, and a sill. */
@@ -357,7 +363,7 @@ export function createCastleModel(bp: Blueprint): CastleModel {
     root.add(mesh);
   }
   if (glass.length) {
-    const windowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(PALETTE.window).multiplyScalar(WINDOW_GLOW) });
+    const windowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(PALETTE.window).multiplyScalar(CASTLE.windowGlow) });
     const windows = new THREE.Mesh(mergeOrThrow(glass, 'windows'), windowMat);
     windows.name = 'castle-windows';
     root.add(windows);
@@ -400,17 +406,31 @@ export function createCastleModel(bp: Blueprint): CastleModel {
   setStairs(defaultSteps, CASTLE.hullBottomDocked / defaultSteps, 0);
 
   // ---- Legs: thigh, shin and foot meshes in world space, each with its outline. ----
-  const thighGeo = boneGeometry(CASTLE.thighLength, 0.46, 0.36, LEG_BRONZE, PALETTE.brass, 0.7, 0.58, [0.2, 0.5, 0.8]);
-  const shinGeo = boneGeometry(CASTLE.shinLength, 0.38, 0.28, LEG_IRON, LEG_BRONZE, 0, 0, [0.25, 0.6, 0.92]);
+  const thighGeo = boneGeometry(CASTLE.thighLength, CASTLE.thighRadiusTop, CASTLE.thighRadiusBottom, LEG_BRONZE,
+    PALETTE.brass, CASTLE.thighRadiusTop + 0.24, CASTLE.thighRadiusBottom + 0.22, [0.2, 0.5, 0.8], true);
+  const shinGeo = boneGeometry(CASTLE.shinLength, CASTLE.shinRadiusTop, CASTLE.shinRadiusBottom, LEG_IRON,
+    LEG_BRONZE, 0, 0, [0.25, 0.6, 0.92], false);
   const footGeo = footGeometry();
   const legs: CastleModel['legs'] = [];
   const normals: THREE.Vector3[] = [];
+  // The four legs share their bone geometries, so they also share one outline shell (geometry and material)
+  // per bone: the first mesh of each kind builds it with addOutline, the others reuse it.
+  const legOutlines = new Map<THREE.BufferGeometry, THREE.Mesh>();
   const legMesh = (geo: THREE.BufferGeometry, name: string) => {
     const m = new THREE.Mesh(geo, material);
     m.name = name;
     m.castShadow = true;
     m.receiveShadow = true;
-    addOutline(m, new THREE.Color(OUTLINE_LEGS));
+    const shared = legOutlines.get(geo);
+    if (shared) {
+      const o = new THREE.Mesh(shared.geometry, shared.material);
+      o.name = shared.name;
+      o.castShadow = false;
+      o.receiveShadow = false;
+      m.add(o);
+    } else {
+      legOutlines.set(geo, addOutline(m, new THREE.Color(OUTLINE_LEGS)));
+    }
     return m;
   };
   for (let i = 0; i < 4; i++) {
@@ -453,8 +473,14 @@ export function createCastleModel(bp: Blueprint): CastleModel {
     setLeg,
     drawCalls: () => countMeshes(root) + legs.reduce((n, l) => n + countMeshes(l.thigh) + countMeshes(l.shin) + countMeshes(l.foot), 0),
     dispose: () => {
+      // The painted material, the leg geometries and the leg outline shells are shared, so they are disposed more
+      // than once here; dispose() on an already-disposed geometry or material is a harmless no-op event.
+      root.removeFromParent();
       disposeObject3D(root);
-      for (const l of legs) for (const o of [l.thigh, l.shin, l.foot]) disposeObject3D(o);
+      for (const l of legs) for (const o of [l.thigh, l.shin, l.foot]) {
+        o.removeFromParent();
+        disposeObject3D(o);
+      }
     },
   };
 }

@@ -49,5 +49,11 @@ export const CASTLE = {
   stairRiseMax: 0.32, stairDepth: 0.4, stairWidth: 2.4,
   /** Hip joints at hull-local (±hipX, 0, ±hipZ); rest footholds at (±restFootX, ground, ±restFootZ). Left = -X, front = -Z. */
   hipX: 5.5, hipZ: 6.5, restFootX: 8, restFootZ: 7.5,
+  /** Hull barrel extents (x width, z length, y height above the hull bottom); porch on the bow, floor at y = 0. */
+  hullWidth: 14, hullLength: 18, hullHeight: 5, porchWidth: 5, porchDepth: 3,
+  /** Window glow: 0xffc27a times this (luminance about 1.05) clears the 0.85 bloom threshold softly. */
+  windowGlow: 1.7,
+  /** Leg bone radii at the proximal (top) and distal (bottom) joint. */
+  thighRadiusTop: 0.46, thighRadiusBottom: 0.36, shinRadiusTop: 0.38, shinRadiusBottom: 0.28,
   maxDrawCalls: 40,
 };

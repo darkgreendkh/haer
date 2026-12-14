@@ -25,25 +25,25 @@ export interface Blueprint {
   door: [number, number, number]; porchFloorY: number; bounds: { min: [number, number, number]; max: [number, number, number] };
 }
 
-/** Hull: bellied barrel, 14 m wide, 18 m long, 5 m tall; buildings stand on the deck at HULL_H. */
-export const HULL_W = 14;
-export const HULL_L = 18;
-export const HULL_H = 5;
+/** Hull: bellied barrel (CASTLE.hullWidth x hullLength x hullHeight); buildings stand on the deck at HULL_H. */
+const HULL_W = CASTLE.hullWidth;
+const HULL_L = CASTLE.hullLength;
+const HULL_H = CASTLE.hullHeight;
 /** Usable deck: superellipse half-axes and exponent (a little inside the hull rim). */
-const DECK_A = 6.4;
-const DECK_B = 8.3;
+const DECK_A = HULL_W / 2 - 0.6;
+const DECK_B = HULL_L / 2 - 0.7;
 const DECK_EXP = 2.6;
 /** Highest point allowed above the hull bottom. */
 const MAX_TOP = 17.6;
 
-const PORCH_W = 5;
-const PORCH_D = 3;
+const PORCH_W = CASTLE.porchWidth;
+const PORCH_D = CASTLE.porchDepth;
 const PORCH_THICK = 0.3;
 const RAIL_H = 1.0;
 /** Entry bay: a flat-fronted block on the hull's bow that carries the door. */
 const BAY_W = 3.4;
-const BAY_FRONT_Z = -9.2;
-const BAY_BACK_Z = -7.0;
+const BAY_FRONT_Z = -HULL_L / 2 - 0.2;
+const BAY_BACK_Z = -HULL_L / 2 + 2;
 const BAY_TOP = 3.2;
 const DOOR_W = 1.2;
 const DOOR_H = 2.2;
@@ -52,10 +52,19 @@ const DOOR_T = 0.12;
 const WIN_W = 0.62;
 const WIN_H = 0.9;
 const WIN_T = 0.08;
+/** Tower windows are narrower and set into the wall, so flat frames hug the curved (faceted) surface. */
+const TOWER_WIN_W = 0.5;
+const TOWER_WIN_OFFSET = 0.02;
 /** "Eye pair" guard: windows facing within EYE_FACING rad, within EYE_DY m in height and EYE_DIST m apart. */
 export const EYE_FACING = 0.6;
 export const EYE_DY = 0.45;
 export const EYE_DIST = 3.2;
+/** Bow-facing (normal z below -0.7) windows whose x positions mirror within this about x = 0 also count as a pair. */
+export const EYE_MIRROR_X = 1.5;
+/** True for a part yaw whose local +Z (a window's outward normal) points at the bow (-Z). */
+export function bowFacing(rotY: number): boolean {
+  return Math.cos(rotY) < -0.7;
+}
 
 export const PALETTE = {
   hullWood: 0x8a5a3a,
@@ -303,12 +312,16 @@ export function createBlueprint(seed: number): Blueprint {
   }
 
   // ---- Windows: 1-4 per building, never two side by side at the same height on one face (no "eyes"). ----
-  const addWindow = (x: number, y: number, z: number, rotY: number) => add('window', 'box', [x, y, z], [WIN_W, WIN_H, WIN_T], PALETTE.window, rotY);
+  const addWindow = (x: number, y: number, z: number, rotY: number, width = WIN_W) =>
+    add('window', 'box', [x, y, z], [width, WIN_H, WIN_T], PALETTE.window, rotY);
   // Two windows facing the same way at the same height a few metres apart read as a pair of eyes: refuse them,
-  // across buildings too (the balcony door included).
+  // across buildings too (the balcony door included). Bow-facing windows mirrored about x = 0 at the same height
+  // would frame the centred door like eyes over a mouth, however far apart they are: refuse those too.
   const pairsWithExisting = (x: number, y: number, z: number, rotY: number) => parts.some((q) => q.kind === 'window'
-    && Math.abs(Math.atan2(Math.sin(q.rotationY - rotY), Math.cos(q.rotationY - rotY))) < EYE_FACING
-    && Math.abs(q.position[1] - y) < EYE_DY && Math.hypot(q.position[0] - x, q.position[2] - z) < EYE_DIST);
+    && Math.abs(q.position[1] - y) < EYE_DY
+    && ((Math.abs(Math.atan2(Math.sin(q.rotationY - rotY), Math.cos(q.rotationY - rotY))) < EYE_FACING
+      && Math.hypot(q.position[0] - x, q.position[2] - z) < EYE_DIST)
+      || (bowFacing(q.rotationY) && bowFacing(rotY) && Math.abs(q.position[0] + x) < EYE_MIRROR_X)));
   for (const hs of houses) {
     const self = solids.find((s) => s.cx === hs.cx && s.cz === hs.cz && s.y0 === hs.base)!;
     const rows = hs.h >= 2.9 ? [0.36, 0.7] : [0.52];
@@ -353,16 +366,17 @@ export function createBlueprint(seed: number): Blueprint {
       const a = rand() * Math.PI * 2;
       const row = Math.floor(rand() * rows.length);
       if (placedAt.some((p) => p.row === row && Math.abs(Math.atan2(Math.sin(a - p.a), Math.cos(a - p.a))) < (150 * Math.PI) / 180)) continue;
-      const off = t.r + 0.06;
+      const off = t.r + TOWER_WIN_OFFSET;
       const x = t.cx + Math.sin(a) * off, z = t.cz + Math.cos(a) * off;
       const y = t.base + t.h * rows[row];
       if (blocked(t.cx + Math.sin(a) * (t.r + 0.5), y, t.cz + Math.cos(a) * (t.r + 0.5), self) || pairsWithExisting(x, y, z, a)) continue;
       placedAt.push({ a, row });
-      addWindow(x, y, z, a);
+      addWindow(x, y, z, a, TOWER_WIN_W);
     }
     if (placedAt.length === 0) {
       const a = Math.atan2(t.cx, t.cz);
-      addWindow(t.cx + Math.sin(a) * (t.r + 0.06), t.base + t.h * 0.8, t.cz + Math.cos(a) * (t.r + 0.06), a);
+      const off = t.r + TOWER_WIN_OFFSET;
+      addWindow(t.cx + Math.sin(a) * off, t.base + t.h * 0.8, t.cz + Math.cos(a) * off, a, TOWER_WIN_W);
     }
   }
 
