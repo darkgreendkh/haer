@@ -36,6 +36,11 @@ export interface LegFrame { hip: THREE.Vector3; rest: THREE.Vector3 }
 /** Swing offsets per leg index (0 LF, 1 RF, 2 LH, 3 RH): order LF -> RH -> RF -> LH. */
 const OFFSETS = [0, 0.5, 0.75, 0.25];
 
+/**
+ * Four-legged wave gait. Call update() every frame with the hull's current hips/rests and the metres walked.
+ * Contract: the consumer must NOT yaw the castle in place with distance = 0 (planted feet would be left
+ * behind and drift out of reach); turning must happen while walking (distance > 0).
+ */
 export class Gait {
   readonly feet: THREE.Vector3[];
   private phase = 0;
@@ -44,6 +49,7 @@ export class Gait {
   private readonly start: THREE.Vector3[];
   private readonly prevRest: THREE.Vector3[];
   private readonly target = new THREE.Vector3();
+  private wasWalking = false;
 
   constructor(private readonly groundAt: (x: number, z: number) => number, initial: LegFrame[]) {
     this.feet = initial.map((l) => new THREE.Vector3(l.rest.x, groundAt(l.rest.x, l.rest.z), l.rest.z));
@@ -52,6 +58,9 @@ export class Gait {
   }
 
   swingProgress(i: number): number { return this.swinging[i] ? this.progress[i] : 0; }
+
+  /** True while leg i is inside its swing window (including the exact start, progress 0). */
+  isSwinging(i: number): boolean { return this.swinging[i]; }
 
   get allPlanted(): boolean { return !this.swinging.some(Boolean); }
 
@@ -71,19 +80,31 @@ export class Gait {
         const inSwing = frac < CASTLE.swingFraction;
         this.computeTarget(i, rest, walking);
         if (inSwing) {
-          if (!this.swinging[i]) { this.swinging[i] = true; this.start[i].copy(foot); }
-          const s = frac / CASTLE.swingFraction;
-          this.progress[i] = s;
-          foot.lerpVectors(this.start[i], this.target, s);
-          foot.y = this.groundAt(foot.x, foot.z) + CASTLE.swingHeight * Math.sin(Math.PI * s);
+          const sNow = frac / CASTLE.swingFraction;
+          if (!this.swinging[i]) {
+            this.swinging[i] = true; this.start[i].copy(foot);
+            if (!this.wasWalking && sNow > 0) {
+              // resumed mid-window: re-base the lerp so the foot does not jump this frame
+              this.start[i].x = (foot.x - sNow * this.target.x) / (1 - sNow);
+              this.start[i].z = (foot.z - sNow * this.target.z) / (1 - sNow);
+            }
+          }
+          this.placeSwing(i, sNow);
         } else if (this.swinging[i]) {
+          this.placeSwing(i, 1); // finish the swing exactly at the landing spot, on the ground
           this.swinging[i] = false; this.progress[i] = 0;
-          foot.copy(this.target);
-          foot.y = this.groundAt(foot.x, foot.z);
         }
       }
       this.prevRest[i].copy(rest);
     }
+    this.wasWalking = walking;
+  }
+
+  private placeSwing(i: number, s: number): void {
+    const foot = this.feet[i];
+    this.progress[i] = s;
+    foot.lerpVectors(this.start[i], this.target, s);
+    foot.y = this.groundAt(foot.x, foot.z) + CASTLE.swingHeight * Math.sin(Math.PI * s);
   }
 
   /** Landing spot: rest, pushed stride/2 ahead along this frame's rest displacement (none when not walking). */

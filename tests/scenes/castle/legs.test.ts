@@ -25,33 +25,39 @@ test('solveTwoBone handles a foot much closer than the bones (no NaN, knee pushe
 });
 
 const groundAt = (x: number, _z: number) => 0.1 * Math.sin(x);
-const HIP = [[-5.5, -6.5], [5.5, -6.5], [-5.5, 6.5], [5.5, 6.5]];   // LF RF LH RH (hull-local x, z)
-const REST = [[-8, -7.5], [8, -7.5], [-8, 7.5], [8, 7.5]];
+const HIP = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => [sx * CASTLE.hipX, sz * CASTLE.hipZ]);   // LF RF LH RH (hull-local x, z)
+const REST = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => [sx * CASTLE.restFootX, sz * CASTLE.restFootZ]);
 
-// Castle heads +X: hull-local -Z maps to world +X (yaw = -PI/2).
-function walker(dt0 = 1 / 60) {
+// Castle starts at the origin heading +X (hull-local -Z maps to world +X, yaw = -PI/2).
+// radius > 0: walks an arc turning toward +Z, heading changes every frame.
+function walker(dt0 = 1 / 60, radius = 0) {
   const yAxis = new THREE.Vector3(0, 1, 0);
-  let px = 0;
-  const frames = (): LegFrame[] => HIP.map((h, i) => {
-    const hip = new THREE.Vector3(h[0], 0, h[1]).applyAxisAngle(yAxis, -Math.PI / 2);
-    const rest = new THREE.Vector3(REST[i][0], 0, REST[i][1]).applyAxisAngle(yAxis, -Math.PI / 2);
-    hip.x += px; rest.x += px;
-    hip.y = groundAt(px, 0) + CASTLE.hullBottomWalk;
-    return { hip, rest };
-  });
+  let travelled = 0;
+  const frames = (): LegFrame[] => {
+    const a = radius > 0 ? travelled / radius : 0;
+    const px = radius > 0 ? radius * Math.sin(a) : travelled, pz = radius > 0 ? radius * (1 - Math.cos(a)) : 0;
+    const yaw = Math.atan2(-Math.cos(a), -Math.sin(a)); // local -Z -> heading (cos a, sin a)
+    return HIP.map((h, i) => {
+      const hip = new THREE.Vector3(h[0], 0, h[1]).applyAxisAngle(yAxis, yaw);
+      const rest = new THREE.Vector3(REST[i][0], 0, REST[i][1]).applyAxisAngle(yAxis, yaw);
+      hip.x += px; hip.z += pz; rest.x += px; rest.z += pz;
+      hip.y = groundAt(px, pz) + CASTLE.hullBottomWalk;
+      return { hip, rest };
+    });
+  };
   const legs = frames();
   const gait = new Gait(groundAt, legs);
   return {
     gait, legs: () => legs,
     step(speed: number, dt = dt0) {
-      px += speed * dt;
+      travelled += speed * dt;
       const f = frames();
       for (let i = 0; i < 4; i++) { legs[i].hip.copy(f[i].hip); legs[i].rest.copy(f[i].rest); }
       gait.update(dt, speed * dt, legs);
     },
   };
 }
-const swingingCount = (g: Gait) => [0, 1, 2, 3].filter((i) => g.swingProgress(i) > 0).length;
+const swingingCount = (g: Gait) => [0, 1, 2, 3].filter((i) => g.isSwinging(i)).length;
 
 for (const dt of [1 / 60, 0.1]) {
   const w0 = (CASTLE.walkSpeed);
@@ -89,7 +95,41 @@ for (const dt of [1 / 60, 0.1]) {
 test('feet advance with the castle (net travel matches distance)', () => {
   const w = walker();
   for (let t = 0; t < 60; t += 1 / 60) w.step(CASTLE.walkSpeed);
-  for (let i = 0; i < 4; i++) expect(Math.abs(w.gait.feet[i].x - w.legs()[i].rest.x)).toBeLessThan(CASTLE.stride * 1.5);
+  // planted feet lag at most ~one stride behind rest and lead by at most stride/2 (+ a swing's worth of drift)
+  for (let i = 0; i < 4; i++) {
+    const off = w.gait.feet[i].x - w.legs()[i].rest.x;
+    expect(off).toBeLessThan(CASTLE.stride / 2 + 0.2); expect(off).toBeGreaterThan(-CASTLE.stride * 0.8 - 0.2);
+  }
+});
+for (const dt of [1 / 60, 0.1]) {
+  test(`arc walk: reach, one swing at a time, landings near rest (dt=${dt})`, () => {
+    const w = walker(dt, 40); const reach = CASTLE.thighLength + CASTLE.shinLength;
+    const was = [false, false, false, false]; let landings = 0;
+    for (let t = 0; CASTLE.walkSpeed * t < 100; t += dt) {
+      w.step(CASTLE.walkSpeed);
+      expect(swingingCount(w.gait)).toBeLessThanOrEqual(1);
+      for (let i = 0; i < 4; i++) {
+        const f = w.gait.feet[i], r = w.legs()[i].rest;
+        expect(f.distanceTo(w.legs()[i].hip)).toBeLessThanOrEqual(reach);
+        expect(f.y).toBeGreaterThanOrEqual(groundAt(f.x, f.z) - 1e-6);
+        if (was[i] && !w.gait.isSwinging(i)) {
+          landings++;
+          expect(Math.hypot(f.x - r.x, f.z - r.z)).toBeLessThanOrEqual(CASTLE.stride / 2 + 0.2);
+        }
+        was[i] = w.gait.isSwinging(i);
+      }
+    }
+    expect(landings).toBeGreaterThan(20);
+  });
+}
+test('resuming walking mid-window does not make the foot jump or leave it airborne', () => {
+  const w = walker();
+  for (let t = 0; t < 1; t += 1 / 60) w.step(CASTLE.walkSpeed);
+  for (let t = 0; t < 1; t += 1 / 60) w.step(0);
+  expect(w.gait.allPlanted).toBe(true);
+  const before = w.gait.feet.map((f) => f.clone());
+  w.step(CASTLE.walkSpeed);
+  w.gait.feet.forEach((f, i) => expect(f.distanceTo(before[i])).toBeLessThan(0.5));
 });
 test('survives a very long walk without losing precision', () => {
   const w = walker(0.1);
