@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test, vi } from 'vitest';
-import { INTERIOR, PLAYER } from '../../../src/config';
+import { INTERIOR } from '../../../src/config';
 import type { SceneContext } from '../../../src/core/GameScene';
 import { initPhysics } from '../../../src/physics/PhysicsWorld';
 import { PlayerController } from '../../../src/player/PlayerController';
 import { InteriorScene } from '../../../src/scenes/interior/InteriorScene';
 import { createLayout, type RoomId } from '../../../src/scenes/interior/layout';
+import { walkPath } from '../../helpers/walkPath';
 
 beforeAll(async () => {
   await initPhysics();
@@ -14,52 +15,17 @@ beforeAll(async () => {
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1000);
 
 function makeCtx(goTo: (id: string, spawnId?: string) => void = () => {}): SceneContext {
-  return { renderer: {} as THREE.WebGLRenderer, camera, renderTarget: null, goTo };
-}
-
-function walkPath(
-  scene: InteriorScene,
-  player: PlayerController,
-  path: Array<[number, number, number]>,
-): THREE.Vector3 {
-  const dt = 1 / 60;
-  let elapsed = 0;
-  const start = new THREE.Vector3(...path[0]);
-  player.teleport(start, 0);
-  // Settle onto floor
-  for (let i = 0; i < 10; i++) {
-    player.update(dt, { forward: 0, right: 0, run: false, jump: false }, { dx: 0, dy: 0 }, true);
-    scene.physics.step(dt);
-  }
-
-  for (let w = 1; w < path.length; w++) {
-    const target = new THREE.Vector3(...path[w]);
-    const horizDist = Math.hypot(target.x - player.position.x, target.z - player.position.z);
-    const maxSec = (horizDist / PLAYER.walkSpeed) * 2 + 2;
-    const maxSteps = Math.ceil(maxSec / dt);
-    let reached = false;
-    for (let s = 0; s < maxSteps; s++) {
-      const dx = target.x - player.position.x;
-      const dz = target.z - player.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.6 && Math.abs(player.position.y - target.y) < 0.8) {
-        reached = true;
-        break;
-      }
-      // yaw = 0 faces -Z; forward dir is (-sin(yaw), -cos(yaw))
-      const wantYaw = Math.atan2(-dx, -dz);
-      let dYaw = wantYaw - player.yaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      const mouseDx = -dYaw / PLAYER.mouseSensitivity;
-      player.update(dt, { forward: 1, right: 0, run: false, jump: false }, { dx: mouseDx, dy: 0 }, true);
-      scene.physics.step(dt);
-      elapsed += dt;
-      scene.update({ dt, elapsed, player: player.position, camera });
-    }
-    expect(reached, `failed to reach waypoint ${w} (${target.toArray().join(',')}) from (${player.position.toArray().map((n) => n.toFixed(2)).join(',')})`).toBe(true);
-  }
-  return player.position.clone();
+  return {
+    renderer: {} as THREE.WebGLRenderer,
+    camera,
+    renderTarget: null,
+    goTo,
+    preload: () => {},
+    isReady: () => false,
+    release: () => {},
+    has: () => false,
+    yieldFrame: () => Promise.resolve(),
+  };
 }
 
 test('the player can walk from the front door to every room', async () => {
@@ -70,7 +36,7 @@ test('the player can walk from the front door to every room', async () => {
   const layout = createLayout();
 
   for (const room of ['hall', 'study', 'bedroom', 'terrace'] as RoomId[]) {
-    const end = walkPath(scene, player, layout.paths[room]);
+    const end = walkPath(scene, player, camera, layout.paths[room]);
     const center = new THREE.Vector3(...layout.rooms[room].center);
     expect(end.distanceTo(center), `room ${room}`).toBeLessThan(1.0);
     expect(Math.abs(end.y - layout.rooms[room].floorY), `room ${room} y`).toBeLessThan(0.1);
@@ -189,4 +155,34 @@ test('dispose frees geometries, materials and the physics world', async () => {
   expect(matDisposed.size).toBe(mats.size);
   if (lightSpy) expect(lightSpy).toHaveBeenCalled();
   expect(phys.disposed).toBe(true);
+});
+
+test('the magic-door spawn faces into the hall and stands on the floor', async () => {
+  const scene = new InteriorScene();
+  await scene.load(makeCtx());
+  const spawn = scene.getSpawn('magic-door');
+  expect(spawn.yaw).toBeCloseTo(Math.PI / 2, 6);
+
+  const player = new PlayerController(camera);
+  player.attach(scene.physics, spawn);
+  const dt = 1 / 60;
+  for (let i = 0; i < 120; i++) {
+    player.update(dt, { forward: 0, right: 0, run: false, jump: false }, { dx: 0, dy: 0 }, true);
+    scene.physics.step(dt);
+  }
+  expect(Math.abs(player.position.y)).toBeLessThan(0.05);
+  expect(Math.hypot(player.position.x - spawn.position.x, player.position.z - spawn.position.z)).toBeLessThan(0.05);
+
+  player.detach();
+  scene.dispose();
+});
+
+test('load yields between stages', async () => {
+  let yields = 0;
+  const ctx = makeCtx();
+  ctx.yieldFrame = async () => { yields++; };
+  const scene = new InteriorScene();
+  await scene.load(ctx);
+  expect(yields).toBeGreaterThanOrEqual(6);
+  scene.dispose();
 });

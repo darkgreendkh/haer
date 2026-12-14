@@ -22,9 +22,13 @@ export function snapToTexel(focus: THREE.Vector3, sunDir: THREE.Vector3, texel: 
 const snapped = new THREE.Vector3();
 
 /** Re-centres the sun's shadow frustum on `focus` (usually the player), snapped to the texel grid. */
-export function followShadow(sun: THREE.DirectionalLight, focus: THREE.Vector3): void {
+export function followShadow(
+  sun: THREE.DirectionalLight,
+  focus: THREE.Vector3,
+  sunDir: THREE.Vector3 = SUN_DIRECTION,
+): void {
   const texel = (2 * LIGHTING.shadowHalfExtent) / RENDER.shadowMapSize;
-  snapToTexel(focus, SUN_DIRECTION, texel, snapped);
+  snapToTexel(focus, sunDir, texel, snapped);
   sun.target.position.copy(snapped);
-  sun.position.copy(snapped).addScaledVector(SUN_DIRECTION, LIGHTING.sunDistance);
+  sun.position.copy(snapped).addScaledVector(sunDir, LIGHTING.sunDistance);
 }

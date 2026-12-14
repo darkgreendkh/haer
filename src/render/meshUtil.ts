@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { addOutline } from '../../render/outline';
-import { createPaintedMaterial } from '../../render/painted';
+import { addOutline } from './outline';
+import { createPaintedMaterial } from './painted';
 
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _quat = new THREE.Quaternion();

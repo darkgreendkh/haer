@@ -92,3 +92,30 @@ export const INTERIOR = {
   maxTriangles: 600_000,
   doorSwingTime: 0.5,
 };
+
+/** Magic door & portal rendering tuning. */
+export const PORTAL = {
+  doorWidth: 1.32,
+  doorHeight: 2.4,
+  wallDepth: 0.3,
+  openTime: 0.8,
+  preloadDelay: 0.8,
+  surfaceDepth: 0.3,
+  vestibuleDepth: 1.2,
+  closeClearance: 0.8,
+  maxRenderDistance: 40,
+  rtScale: 0.75,
+  rtSamples: 4,
+};
+
+/** Seaside town world tuning and render budget. */
+export const SEASIDE = {
+  seed: 2024,
+  playableHalfX: 60,
+  playableHalfZ: 45,
+  maxWalkSlopeDeg: 25,
+  waveAmplitude: 0.12,
+  gulls: 8,
+  maxDrawCalls: 220,
+  maxTriangles: 600_000,
+};

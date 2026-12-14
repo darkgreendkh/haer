@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
 import { INTERACT, INTERIOR, PLAYER } from '../../../src/config';
-import type { SceneContext } from '../../../src/core/GameScene';
 import { InteractionSystem } from '../../../src/interact/InteractionSystem';
 import { initPhysics } from '../../../src/physics/PhysicsWorld';
 import { InteriorScene } from '../../../src/scenes/interior/InteriorScene';
@@ -93,7 +92,17 @@ test('lamps toggle by intensity only', () => {
 test('every interactable is reachable: some floor point within reach sees it unoccluded', async () => {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   const scene = new InteriorScene();
-  await scene.load({ renderer: {} as THREE.WebGLRenderer, camera, renderTarget: null, goTo: () => {} } as SceneContext);
+  await scene.load({
+    renderer: {} as THREE.WebGLRenderer,
+    camera,
+    renderTarget: null,
+    goTo: () => {},
+    preload: () => {},
+    isReady: () => false,
+    release: () => {},
+    has: () => false,
+    yieldFrame: () => Promise.resolve(),
+  });
   scene.scene.updateMatrixWorld(true);
 
   const layout = createLayout();
@@ -160,7 +169,17 @@ test('every interactable is reachable: some floor point within reach sees it uno
 test('the whole interior stays within the draw-call and triangle budget', async () => {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1000);
   const scene = new InteriorScene();
-  await scene.load({ renderer: {} as THREE.WebGLRenderer, camera, renderTarget: null, goTo: () => {} } as SceneContext);
+  await scene.load({
+    renderer: {} as THREE.WebGLRenderer,
+    camera,
+    renderTarget: null,
+    goTo: () => {},
+    preload: () => {},
+    isReady: () => false,
+    release: () => {},
+    has: () => false,
+    yieldFrame: () => Promise.resolve(),
+  });
 
   let drawCalls = 0;
   let triangles = 0;
