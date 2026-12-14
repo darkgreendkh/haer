@@ -7,6 +7,6 @@ export interface Params {
 export function parseParams(search: string): Params {
   const q = new URLSearchParams(search);
   const s = (q.get('style') ?? '').toUpperCase();
-  const style = s === 'B' || s === 'C' ? s : 'A';
+  const style = s === 'A' || s === 'B' ? s : 'C';
   return { style, still: q.get('still') === '1', debug: q.get('debug') === '1' };
 }
