@@ -348,4 +348,61 @@ describe('PortalSystem', () => {
     a.gs.dispose();
     b.gs.dispose();
   });
+
+  test('closing the near door shuts the far door all the way, not just to its last mirrored gap', () => {
+    const pA = makePortal('magic-door', [7.3, 0, -0.3], Math.PI / 2, { sceneId: 'b', portalId: 'magic-door' });
+    const pB = makePortal('magic-door', [5, 3, 40], 0, { sceneId: 'a', portalId: 'magic-door' });
+    const a = makeFakeScene('a', pA);
+    const b = makeFakeScene('b', pB);
+    const resident = (id: string) => (id === 'a' ? a.gs : id === 'b' ? b.gs : null);
+    const sys = new PortalSystem(makeFakeRenderer().renderer);
+    const cam = new THREE.PerspectiveCamera(70, 1, 0.05, 500);
+    const frame = { dt: 1 / 60, elapsed: 0, player: new THREE.Vector3(5, 0, -0.3), camera: cam };
+
+    pA.openness = 0.02; // last frame before the near door finishes closing
+    sys.updateRemote(a.gs, frame, resident);
+    expect(pB.openness).toBeCloseTo(0.02, 6);
+
+    pA.openness = 0; // fully shut: the far door must follow
+    sys.updateRemote(a.gs, frame, resident);
+    expect(pB.openness).toBe(0);
+    expect(b.updates).toHaveLength(1); // a shut doorway shows nothing, so the far scene is not ticked
+
+    const mirrorsSoFar = pB.mirrored.length;
+    sys.updateRemote(a.gs, frame, resident);
+    expect(pB.mirrored).toHaveLength(mirrorsSoFar); // already shut: no repeated mirror calls
+
+    sys.dispose();
+  });
+
+  test('stepping back and forth over a threshold reuses doorway render targets instead of reallocating', () => {
+    const pA = makePortal('magic-door', [0, 0, 0], 0, { sceneId: 'b', portalId: 'magic-door' });
+    const pB = makePortal('magic-door', [0, 0, 20], Math.PI, { sceneId: 'a', portalId: 'magic-door' });
+    const a = makeFakeScene('a', pA);
+    const b = makeFakeScene('b', pB);
+    const resident = (id: string) => (id === 'a' ? a.gs : id === 'b' ? b.gs : null);
+    const { renderer, calls } = makeFakeRenderer();
+    const sys = new PortalSystem(renderer);
+    sys.setSize(800, 600, 1);
+
+    const camA = new THREE.PerspectiveCamera(70, 4 / 3, 0.05, 500);
+    camA.position.set(0, 1.6, -3);
+    camA.lookAt(0, 1.2, 0);
+    camA.updateMatrixWorld(true);
+    const camB = new THREE.PerspectiveCamera(70, 4 / 3, 0.05, 500);
+    camB.position.set(0, 1.6, 23);
+    camB.lookAt(0, 1.2, 20);
+    camB.updateMatrixWorld(true);
+
+    const seen = new Set<THREE.WebGLRenderTarget>();
+    for (let i = 0; i < 6; i++) {
+      const [cur, cam] = i % 2 === 0 ? [a.gs, camA] : [b.gs, camB];
+      sys.render(cur, cam, resident);
+      seen.add(calls[calls.length - 1].target!);
+    }
+    expect(calls).toHaveLength(6);
+    expect(seen.size).toBeLessThanOrEqual(2);
+
+    sys.dispose();
+  });
 });

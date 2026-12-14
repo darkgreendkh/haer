@@ -1,7 +1,7 @@
 import { Vector2, Vector3 } from 'three';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
-import type { FrameContext, SceneContext } from './core/GameScene';
+import type { FrameContext, GameScene, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
@@ -62,6 +62,17 @@ async function boot(hud: Hud): Promise<void> {
     yieldFrame,
   };
 
+  // ?debug=1 console hooks: the scene's own, plus __interact(prompt) to use whatever shows that prompt
+  // (handy where pointer lock is unavailable, e.g. automated browsers).
+  const sceneDebugHooks = (scene: GameScene): Record<string, unknown> => ({
+    __interact: (prompt: string) => {
+      const item = scene.interactables?.find((it) => it.prompt() === prompt);
+      item?.interact();
+      return item !== undefined;
+    },
+    ...scene.debugHooks?.(player),
+  });
+
   manager = new SceneManager({
     fader,
     context,
@@ -70,7 +81,7 @@ async function boot(hud: Hud): Promise<void> {
       interaction.clear();
       player.attach(scene.physics, spawn);
       portals.resetCrossing(player.position);
-      if (params.debug) debugHooks.install(scene.debugHooks?.(player) ?? {});
+      if (params.debug) debugHooks.install(sceneDebugHooks(scene));
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
         const pose = scene.stillPose?.();
@@ -86,7 +97,7 @@ async function boot(hud: Hud): Promise<void> {
     onSwap: (scene, at, portalId) => {
       interaction.clear();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
-      if (params.debug) debugHooks.install(scene.debugHooks?.(player) ?? {});
+      if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
   });
   void fader.out(0); // opaque while the first scene loads; the loading text sits above it

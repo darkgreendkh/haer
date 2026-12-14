@@ -181,7 +181,7 @@ export class SeasideScene implements GameScene {
     this.disposers.push(() => props.dispose());
     await ctx.yieldFrame();
 
-    // Stage 11: Precompile shaders into the linear scene target
+    // Stage 13: Precompile shaders into the linear scene target
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
   }
 

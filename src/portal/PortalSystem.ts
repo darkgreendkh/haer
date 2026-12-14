@@ -29,9 +29,13 @@ const TMP_FAR_POS = new THREE.Vector3();
 const TMP_FAR_NORMAL = new THREE.Vector3();
 const TMP_PLANE = new THREE.Plane();
 const TMP_REMOTE_FEET = new THREE.Vector3();
+/** Targets kept after their portal leaves the current scene, so stepping back over a threshold reuses them. */
+const MAX_SPARE_TARGETS = 2;
 
 export class PortalSystem {
   private readonly targets = new Map<Portal, THREE.WebGLRenderTarget>();
+  private readonly spareTargets: THREE.WebGLRenderTarget[] = [];
+  private readonly remoteUpdated = new Set<GameScene>();
   private readonly drawSize = new THREE.Vector2(1, 1);
   private rtWidth = 1;
   private rtHeight = 1;
@@ -62,9 +66,8 @@ export class PortalSystem {
     this.drawSize.set(bw, bh);
     this.rtWidth = Math.max(1, Math.round(bw * PORTAL.rtScale));
     this.rtHeight = Math.max(1, Math.round(bh * PORTAL.rtScale));
-    for (const rt of this.targets.values()) {
-      rt.setSize(this.rtWidth, this.rtHeight);
-    }
+    for (const rt of this.targets.values()) rt.setSize(this.rtWidth, this.rtHeight);
+    for (const rt of this.spareTargets) rt.setSize(this.rtWidth, this.rtHeight);
   }
 
   /** After physics.step. Returns the crossing to perform if the player walked through an active doorway since the last call. */
@@ -107,10 +110,18 @@ export class PortalSystem {
     const portals = current.portals;
     if (!portals || portals.length === 0) return;
 
-    const updated = new Set<GameScene>();
+    const updated = this.remoteUpdated;
+    updated.clear();
     if (frame.camera.matrixAutoUpdate) frame.camera.updateMatrixWorld();
 
     for (const portal of portals) {
+      if (portal.openness <= 0) {
+        // The far door follows this one; on the frame this one finishes closing, snap the far one shut
+        // too, or it would stay at the last gap it was mirrored to (and keep its shut collider parked).
+        const far = this.farPortal(portal, resident);
+        if (far && far.portal.openness > 0) far.portal.mirror(0);
+        continue;
+      }
       const linked = this.resolveLink(portal, resident);
       if (!linked) continue;
       linked.farPortal.mirror(portal.openness);
@@ -143,8 +154,9 @@ export class PortalSystem {
       const activeSet = portals && portals.length > 0 ? new Set(portals) : null;
       for (const [portal, rt] of this.targets) {
         if (!activeSet || !activeSet.has(portal)) {
-          rt.dispose();
           this.targets.delete(portal);
+          if (this.spareTargets.length < MAX_SPARE_TARGETS) this.spareTargets.push(rt);
+          else rt.dispose();
         }
       }
     }
@@ -185,7 +197,7 @@ export class PortalSystem {
 
       let rt = this.targets.get(portal);
       if (!rt) {
-        rt = new THREE.WebGLRenderTarget(this.rtWidth, this.rtHeight, {
+        rt = this.spareTargets.pop() ?? new THREE.WebGLRenderTarget(this.rtWidth, this.rtHeight, {
           type: THREE.HalfFloatType,
           samples: PORTAL.rtSamples,
         });
@@ -225,21 +237,26 @@ export class PortalSystem {
   }
 
   dispose(): void {
-    for (const rt of this.targets.values()) {
-      rt.dispose();
-    }
+    for (const rt of this.targets.values()) rt.dispose();
+    for (const rt of this.spareTargets) rt.dispose();
     this.targets.clear();
+    this.spareTargets.length = 0;
   }
 
   private resolveLink(portal: Portal, resident: Resident): { farScene: GameScene; farPortal: Portal } | null {
     if (portal.openness <= 0) return null;
+    const far = this.farPortal(portal, resident);
+    return far ? { farScene: far.scene, farPortal: far.portal } : null;
+  }
+
+  /** The resident door `portal` links to, whether or not `portal` is open. */
+  private farPortal(portal: Portal, resident: Resident): { scene: GameScene; portal: Portal } | null {
     const link = portal.link();
     if (!link) return null;
-    const farScene = resident(link.sceneId);
-    if (!farScene) return null;
-    const farPortal = farScene.portals?.find((p) => p.id === link.portalId);
-    if (!farPortal) return null;
-    return { farScene, farPortal };
+    const scene = resident(link.sceneId);
+    if (!scene) return null;
+    const far = scene.portals?.find((p) => p.id === link.portalId);
+    return far ? { scene, portal: far } : null;
   }
 
   private syncCameraParams(src: THREE.PerspectiveCamera, dst: THREE.PerspectiveCamera): void {

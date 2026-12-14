@@ -367,7 +367,8 @@ export function buildReturnDoorGem(layout: SeasideLayout): THREE.Mesh {
   const mat = new THREE.MeshBasicMaterial({ color: SEASIDE_PALETTE.gemTeal });
   const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), mat);
   mesh.name = 'return-door-gem';
-  mesh.position.set(rx, ry + PORTAL.doorHeight + 0.12, rz - 0.18);
+  // Clear of the frame (lintel top at doorHeight + 0.12) and just proud of the facade, so no tip shows in the doorway.
+  mesh.position.set(rx, ry + PORTAL.doorHeight + 0.32, rz - PORTAL.wallDepth - 0.06);
   return mesh;
 }
 
