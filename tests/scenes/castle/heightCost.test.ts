@@ -4,7 +4,8 @@ import { mulberry32 } from '../../../src/core/random';
 import { castleRoute } from '../../../src/scenes/grassland/castle/route';
 import { createHeightFn } from '../../../src/scenes/grassland/terrain';
 
-test('heightAt stays cheap near the loop (grass calls it per blade)', () => {
+// Wall-clock check: run with PERF_TESTS=1 (skipped by default; flaky under parallel test load).
+test.skipIf(!import.meta.env.PERF_TESTS)('heightAt stays cheap near the loop (grass calls it per blade)', () => {
   const h = createHeightFn(WORLD.seed);
   const rand = mulberry32(5);
   const xs: number[] = [], zs: number[] = [];
