@@ -47,5 +47,7 @@ export const CASTLE = {
   thighLength: 5.0, shinLength: 5.0, stride: 3.2, swingFraction: 0.2, swingHeight: 1.2, settleTime: 0.6,
   bodyTiltMaxDeg: 4, bobAmplitude: 0.12, breathAmplitude: 0.05, breathPeriod: 4,
   stairRiseMax: 0.32, stairDepth: 0.4, stairWidth: 2.4,
+  /** Hip joints at hull-local (±hipX, 0, ±hipZ); rest footholds at (±restFootX, ground, ±restFootZ). Left = -X, front = -Z. */
+  hipX: 5.5, hipZ: 6.5, restFootX: 8, restFootZ: 7.5,
   maxDrawCalls: 40,
 };
