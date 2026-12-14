@@ -10,6 +10,8 @@ import { solveTwoBone } from './legs';
 export interface CastleModel {
   /** Hull and superstructure; local origin at the centre of the hull bottom, front toward local -Z. */
   root: THREE.Group;
+  /** Front door leaf hinged at its local -X edge under root; swings about local Y. */
+  doorLeaf: THREE.Object3D;
   /** World-space objects (not children of root); place them with setLeg. 0 LF, 1 RF, 2 LH, 3 RH. */
   legs: Array<{ thigh: THREE.Object3D; shin: THREE.Object3D; foot: THREE.Object3D }>;
   /** Child of root, hinged at the porch front edge. */
@@ -344,9 +346,10 @@ export function createCastleModel(bp: Blueprint): CastleModel {
   root.name = 'castle';
   const material = createPaintedMaterial({ vertexColors: true });
 
-  // ---- Superstructure: four merged groups plus one unlit window mesh. ----
+  // ---- Superstructure: four merged groups plus one unlit window mesh and a separate hinged door leaf. ----
   const groups: Record<'hull' | 'walls' | 'roofs' | 'metal', THREE.BufferGeometry[]> = { hull: [], walls: [], roofs: [], metal: [] };
   const glass: THREE.BufferGeometry[] = [];
+  let doorPart: Part | null = null;
   for (const p of bp.parts) {
     if (p.kind === 'window') {
       const g = clean(new THREE.BoxGeometry(...p.size));
@@ -354,6 +357,8 @@ export function createCastleModel(bp: Blueprint): CastleModel {
       _m.compose(_p.set(...p.position), _q, _s.set(1, 1, 1));
       glass.push(g.applyMatrix4(_m));
       windowTrim(p, groups.walls);
+    } else if (p.kind === 'door') {
+      doorPart = p;
     } else {
       groups[GROUP_OF[p.kind]].push(partGeometry(p));
     }
@@ -374,6 +379,25 @@ export function createCastleModel(bp: Blueprint): CastleModel {
     windows.name = 'castle-windows';
     root.add(windows);
   }
+
+  // ---- Front door leaf: hinged at its local -X edge, owns its material so InteractionSystem can highlight it. ----
+  if (!doorPart) throw new Error('blueprint has no door');
+  const [dw, dh, dt] = doorPart.size;
+  const doorLeaf = new THREE.Group();
+  doorLeaf.name = 'castle-door-leaf';
+  doorLeaf.position.set(doorPart.position[0] - dw / 2, doorPart.position[1], doorPart.position[2]);
+  const doorPieces = [
+    at(new THREE.BoxGeometry(dw, dh, dt), doorPart.color, dw / 2, 0, 0),
+    at(new THREE.SphereGeometry(0.06, 10, 8), PALETTE.brass, dw - 0.18, -0.05, -dt / 2 - 0.05),
+  ];
+  const doorMat = createPaintedMaterial({ vertexColors: true });
+  const doorMesh = new THREE.Mesh(mergeOrThrow(doorPieces, 'door'), doorMat);
+  doorMesh.name = 'castle-door-mesh';
+  doorMesh.castShadow = true;
+  doorMesh.receiveShadow = true;
+  addOutline(doorMesh, new THREE.Color(OUTLINE_HULL));
+  doorLeaf.add(doorMesh);
+  root.add(doorLeaf);
 
   // ---- Stairs: hinged at the porch front edge, rebuilt only when steps or rise change. ----
   const porch = bp.parts.find((p) => p.kind === 'porch');
@@ -473,6 +497,7 @@ export function createCastleModel(bp: Blueprint): CastleModel {
 
   return {
     root,
+    doorLeaf,
     legs,
     stairs,
     setStairs,

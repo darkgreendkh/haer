@@ -93,3 +93,17 @@ test('dispose marks the world as disposed', () => {
   pw.dispose();
   expect(pw.disposed).toBe(true);
 });
+
+test('castRay hits a box in an arbitrary direction and excludes the player collider', () => {
+  const pw = new PhysicsWorld();
+  pw.addBox({ x: 0, y: 0, z: -2 }, { x: 1, y: 1, z: 0.1 });
+  expect(pw.castRay({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, 5)).toBeCloseTo(1.9, 2);
+  expect(pw.castRay({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, 1.0)).toBeNull();
+  expect(pw.castRay({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, 5)).toBeNull();
+
+  const body = pw.addKinematicBody({ x: 0, y: 0, z: -0.5 });
+  const col = pw.addBoxTo(body, { x: 0, y: 0, z: 0 }, { x: 0.3, y: 0.3, z: 0.1 });
+  pw.excludeFromRays(col);
+  expect(pw.castRay({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, 5)).toBeCloseTo(1.9, 2);
+  pw.dispose();
+});

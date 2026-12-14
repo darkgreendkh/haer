@@ -44,3 +44,13 @@ test('constructor applies ACES tone mapping at exposure 1', () => {
   expect(renderer.toneMapping).toBe(THREE.ACESFilmicToneMapping);
   expect(renderer.toneMappingExposure).toBe(1);
 });
+
+test('sceneTarget exposes composer.renderTarget1 and warmUp renders an empty scene', () => {
+  const renderer = stubRenderer(800, 600, 1);
+  const fx = new PostFX(renderer, new THREE.PerspectiveCamera());
+  expect(fx.sceneTarget).toBe(internals(fx).composer.renderTarget1);
+  let rendered = 0;
+  internals(fx).composer.render = () => { rendered++; };
+  fx.warmUp();
+  expect(rendered).toBe(1);
+});

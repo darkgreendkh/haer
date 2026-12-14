@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, beforeAll, expect, test } from 'vitest';
-import { CASTLE, PLAYER } from '../../../src/config';
+import { CASTLE, INTERIOR, PLAYER } from '../../../src/config';
 import { PhysicsWorld, initPhysics } from '../../../src/physics/PhysicsWorld';
 import { PlayerController } from '../../../src/player/PlayerController';
 import type { MoveInput } from '../../../src/player/movement';
@@ -242,4 +242,85 @@ test('stays within the draw-call budget and removes its bodies on dispose', () =
   expect(bodies).toBeGreaterThan(1);
   c.dispose();
   expect(phys(c).world.bodies.len()).toBe(0); // the ground is a parentless static collider
+});
+
+test('dock, dispose, rebuild gives the same porch spawn and stair flight', () => {
+  const state = { routeS: 18, docked: false };
+  const c1 = makeCastle(state, slopedGround);
+  tick(c1, 60, nearPlayer);
+  expect(c1.mode).toBe('docked');
+  const spawn1 = c1.porchSpawn();
+  const flight1 = c1.stairFlight;
+  expect(spawn1).not.toBeNull();
+  expect(flight1).not.toBeNull();
+  c1.dispose();
+
+  const c2 = makeCastle(state, slopedGround);
+  expect(c2.mode).toBe('docked');
+  const spawn2 = c2.porchSpawn();
+  const flight2 = c2.stairFlight;
+  expect(spawn2).not.toBeNull();
+  expect(flight2).not.toBeNull();
+  expect(spawn2!.position.distanceTo(spawn1!.position)).toBeLessThan(1e-6);
+  expect(spawn2!.yaw).toBeCloseTo(spawn1!.yaw, 6);
+  expect(flight2!.steps).toBe(flight1!.steps);
+  expect(flight2!.rise).toBeCloseTo(flight1!.rise, 6);
+  c2.dispose();
+});
+
+test('returning from the interior puts the player on the porch facing out', () => {
+  const state = { routeS: 18, docked: false };
+  const c1 = makeCastle(state, slopedGround);
+  tick(c1, 60, nearPlayer);
+  expect(c1.mode).toBe('docked');
+  c1.dispose();
+
+  const c2 = makeCastle(state, slopedGround);
+  const spawn = c2.porchSpawn()!;
+  expect(spawn).not.toBeNull();
+  const flight = c2.stairFlight!;
+  const initialYaw = spawn.yaw;
+
+  // Stand on the porch for 3 seconds: feet stay near porch level and never fall off.
+  const player = walkPlayer(c2, spawn, 3, (p) => {
+    expect(Math.abs(p.y - c2.position.y)).toBeLessThan(0.15);
+  }, IDLE);
+  expect(Math.abs(player.position.y - c2.position.y)).toBeLessThan(0.1);
+  expect(player.yaw).toBeCloseTo(initialYaw, 5);
+
+  // Walk straight forward (outward) for 8 seconds: descends stairs smoothly onto sloped ground.
+  const startDist = Math.hypot(player.position.x - c2.position.x, player.position.z - c2.position.z);
+  walkPlayer(c2, spawn, 8, undefined, FORWARD, player);
+  const endDist = Math.hypot(player.position.x - c2.position.x, player.position.z - c2.position.z);
+  expect(endDist).toBeGreaterThan(startDist + 5);
+  expect(player.yaw).toBeCloseTo(initialYaw, 5);
+  const groundY = slopedGround(player.position.x, player.position.z);
+  expect(Math.abs(player.position.y - groundY)).toBeLessThan(flight.rise);
+  c2.dispose();
+});
+
+test('the front door is offered only while docked', () => {
+  const state = { routeS: 0, docked: false };
+  const c = makeCastle(state);
+  expect(c.mode).toBe('walking');
+  expect(c.door.prompt()).toBeNull();
+  tick(c, 60, nearPlayer);
+  expect(c.mode).toBe('docked');
+  expect(c.door.prompt()).toBe('进入城堡');
+  c.dispose();
+});
+
+test('the front door starts exactly one transition', () => {
+  const c = makeCastle({ routeS: 0, docked: true });
+  let enterCount = 0;
+  c.onEnter = () => { enterCount++; };
+
+  c.door.interact();
+  c.door.interact();
+  c.door.interact();
+  expect(c.door.prompt()).toBeNull();
+
+  tick(c, INTERIOR.doorSwingTime + 0.2, c.porchSpawn()!.position);
+  expect(enterCount).toBe(1);
+  c.dispose();
 });

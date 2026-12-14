@@ -1,17 +1,22 @@
 import { Vector3 } from 'three';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
+import type { FrameContext, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
+import { InteractionSystem } from './interact/InteractionSystem';
 import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
-import { GrasslandScene, heightAt } from './scenes/grassland/GrasslandScene';
+import { GrasslandScene } from './scenes/grassland/GrasslandScene';
+import { InteriorScene } from './scenes/interior/InteriorScene';
+import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
-import { stillCameraPose } from './ui/still';
+
+const NO_INTERACTABLES: readonly never[] = [];
 
 async function boot(hud: Hud): Promise<void> {
   await initPhysics();
@@ -24,41 +29,51 @@ async function boot(hud: Hud): Promise<void> {
   const fader = new DomFader(document.body);
   const player = new PlayerController(engine.camera);
   const postfx = new PostFX(engine.renderer, engine.camera);
+  const interaction = new InteractionSystem(hud);
+  const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
   engine.onResize((w, h) => postfx.setSize(w, h));
 
-  const manager = new SceneManager({
+  const stillFeet = new Vector3();
+  const frame: FrameContext = {
+    dt: 0,
+    elapsed: 0,
+    player: params.still ? stillFeet : player.position,
+    camera: engine.camera,
+  };
+
+  let manager!: SceneManager;
+  const context: SceneContext = {
+    renderer: engine.renderer,
+    camera: engine.camera,
+    renderTarget: postfx.sceneTarget,
+    goTo: (id, spawnId) => { void manager.goTo(id, spawnId).catch(console.error); },
+  };
+
+  manager = new SceneManager({
     fader,
-    context: { renderer: engine.renderer, camera: engine.camera },
+    context,
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
+      interaction.clear();
       player.attach(scene.physics, spawn);
-      if (params.debug && scene instanceof GrasslandScene) {
-        // Console hooks: __castle.mode / .position / .exitSpawn(); __teleport(x, z, yaw) puts the player on the
-        // ground there; __toCastle() puts the player at the docked castle's exit spawn (facing the door). Both
-        // keep the respawn point.
-        const castle = scene.castle;
-        Object.assign(window, {
-          __castle: castle,
-          __player: player,
-          __teleport: (x: number, z: number, yaw = 0) => player.teleport(new Vector3(x, heightAt(x, z), z), yaw),
-          __toCastle: () => {
-            const exit = castle?.exitSpawn();
-            if (exit) player.teleport(exit.position, exit.yaw);
-            return exit ?? null;
-          },
-        });
-      }
+      if (params.debug) debugHooks.install(scene.debugHooks?.(player) ?? {});
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
-        const pose = stillCameraPose(heightAt);
-        engine.camera.position.copy(pose.position);
-        engine.camera.lookAt(pose.target);
-        scene.playerPosition?.set(pose.position.x, heightAt(pose.position.x, pose.position.z), pose.position.z);
+        const pose = scene.stillPose?.();
+        if (pose) {
+          engine.camera.position.copy(pose.eye);
+          engine.camera.lookAt(pose.target);
+          stillFeet.copy(pose.feet);
+        } else {
+          stillFeet.copy(spawn.position);
+        }
       }
     },
   });
   void fader.out(0); // opaque while the first scene loads; the loading text sits above it
+  postfx.warmUp();
   manager.register('grassland', () => new GrasslandScene());
+  manager.register('interior', () => new InteriorScene());
 
   const debug = params.debug ? new DebugPanel(document.body) : null;
   if (debug) engine.renderer.info.autoReset = false; // composer renders several passes per frame
@@ -67,7 +82,10 @@ async function boot(hud: Hud): Promise<void> {
     hud.setCrosshairEnabled(false);
   } else {
     hud.setPaused(true);
-    input.onLockChange((locked) => hud.setPaused(!locked));
+    input.onLockChange((locked) => {
+      hud.setPaused(!locked);
+      if (!locked) interaction.clear();
+    });
     window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
   }
 
@@ -75,18 +93,33 @@ async function boot(hud: Hud): Promise<void> {
     const cur = manager.current;
     if (!cur) return;
     if (!params.still) {
-      player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked);
+      player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked && !manager.busy);
       cur.physics.step(dt);
-      cur.playerPosition?.copy(player.position);
     }
-    cur.update(dt, elapsed);
+    frame.dt = dt;
+    frame.elapsed = elapsed;
+    cur.update(frame);
+    if (!params.still) {
+      interaction.update(
+        engine.camera,
+        cur.physics,
+        cur.interactables ?? NO_INTERACTABLES,
+        input.consumeInteract(),
+        input.locked && !manager.busy,
+      );
+    }
     postfx.setScene(cur.scene);
     if (debug) engine.renderer.info.reset();
     postfx.render();
     if (debug) debug.frame(dt, engine.renderer.info.render.calls, engine.renderer.info.render.triangles);
   });
 
-  await manager.goTo('grassland');
+  let startScene = params.scene;
+  if (!manager.has(startScene)) {
+    console.warn(`Unknown scene "${startScene}", falling back to "grassland"`);
+    startScene = 'grassland';
+  }
+  await manager.goTo(startScene);
 }
 
 const hud = new Hud(document.body);

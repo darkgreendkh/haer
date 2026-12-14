@@ -2,11 +2,12 @@ import { LOAD_FAILED_TEXT } from '../core/SceneManager';
 
 export const LOADING_TEXT = '正在展开草原…';
 export const LOADING_Z = '1500';
-const PAUSE_TEXT = '点击继续 · WASD 移动 · Shift 奔跑 · 空格 跳跃 · Esc 暂停';
+const PAUSE_TEXT = '点击继续 · WASD 移动 · Shift 奔跑 · 空格 跳跃 · E 互动 · Esc 暂停';
 
 export class Hud {
   private readonly pause: HTMLDivElement;
   private readonly loading: HTMLDivElement;
+  private readonly prompt: HTMLDivElement;
   private readonly crosshair: HTMLDivElement;
   private paused = false;
   private crosshairEnabled = true;
@@ -26,6 +27,18 @@ export class Hud {
     this.pause.textContent = PAUSE_TEXT;
     // Above the fader (z 1000) so the text stays readable while the fader is opaque during the boot load.
     this.loading = layer(LOADING_Z, 'rgba(0,0,0,0.6)');
+
+    this.prompt = document.createElement('div');
+    this.prompt.dataset.hud = 'prompt';
+    Object.assign(this.prompt.style, {
+      position: 'fixed', left: '50%', top: 'calc(50% + 22px)', transform: 'translateX(-50%)',
+      display: 'none', pointerEvents: 'none', zIndex: '400',
+      color: '#fff', font: '15px sans-serif', padding: '4px 10px', borderRadius: '4px',
+      background: 'rgba(20, 16, 12, 0.55)', textShadow: '0 1px 3px #000',
+      whiteSpace: 'nowrap',
+    });
+    root.appendChild(this.prompt);
+
     this.crosshair = document.createElement('div');
     Object.assign(this.crosshair.style, {
       position: 'fixed', left: '50%', top: '50%', width: '6px', height: '6px', marginLeft: '-3px', marginTop: '-3px',
@@ -40,6 +53,17 @@ export class Hud {
     this.paused = paused;
     this.pause.style.display = paused ? 'flex' : 'none';
     this.updateCrosshair();
+  }
+
+  /** Shows 'E ' + text just below the crosshair; null hides it. */
+  setPrompt(text: string | null): void {
+    if (text === null) {
+      this.prompt.textContent = '';
+      this.prompt.style.display = 'none';
+    } else {
+      this.prompt.textContent = `E ${text}`;
+      this.prompt.style.display = 'block';
+    }
   }
 
   /** The crosshair is shown only while playing; still mode (no player) turns it off for good. */

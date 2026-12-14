@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
-import { CASTLE, PLAYER } from '../../../config';
+import { CASTLE, INTERIOR, PLAYER } from '../../../config';
 import type { SpawnPoint } from '../../../core/GameScene';
+import type { Interactable } from '../../../interact/Interactable';
+import { Toggle } from '../../../interact/behaviours';
 import type { PhysicsWorld } from '../../../physics/PhysicsWorld';
 import type { HeightFn } from '../terrain';
 import { BARREL_PART, type Blueprint, createBlueprint } from './blueprint';
@@ -51,11 +53,17 @@ const _local = { x: 0, z: 0 };
  */
 export class Castle {
   readonly object = new THREE.Group();
+  readonly door: Interactable;
+  /** Called once when the front door finishes swinging open. */
+  onEnter?: () => void;
   private readonly bp: Blueprint;
   private readonly model: CastleModel;
   private readonly steam: Steam;
   private readonly brain: CastleBrain;
   private readonly gait: Gait;
+  private readonly doorToggle = new Toggle(INTERIOR.doorSwingTime, false);
+  private doorTriggered = false;
+  private enterSent = false;
   private out: Readonly<BrainOutput>;
   private readonly state: { routeS: number; docked: boolean };
 
@@ -133,6 +141,16 @@ export class Castle {
     this.syncLegBodies(true);
     this.syncStairColliders(null); // P1: a castle restored docked has its stairs at once
     this.updateEmitters();
+
+    this.door = {
+      object: this.model.doorLeaf,
+      prompt: () => (this.out.mode === 'docked' && !this.doorTriggered ? '进入城堡' : null),
+      interact: () => {
+        if (this.out.mode !== 'docked' || this.doorTriggered) return;
+        this.doorTriggered = true;
+        this.doorToggle.toggle();
+      },
+    };
   }
 
   get mode(): CastleMode { return this.out.mode; }
@@ -173,6 +191,19 @@ export class Castle {
     let yaw = this.yaw + Math.PI;
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
     return { position: p, yaw };
+  }
+
+  /** Docked: on the porch 1.2 m in front of the door, facing outward (yaw = castle yaw). Otherwise null. */
+  porchSpawn(): SpawnPoint | null {
+    if (this.out.mode !== 'docked' || !this.flight) return null;
+    const lz = this.bp.door[2] - 1.2;
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
+    const p = new THREE.Vector3(
+      this.pos.x + lz * sn,
+      this.levelY + this.bp.porchFloorY + CASTLE.breathAmplitude,
+      this.pos.z + lz * c,
+    );
+    return { position: p, yaw: this.yaw };
   }
 
   /**
@@ -220,7 +251,22 @@ export class Castle {
     this.syncLegBodies(false);
     this.syncStairColliders(player);
 
-    // 7. Steam from the chimney tops.
+    // 7. Front door swing (only while docked; walking resets it closed).
+    if (this.out.mode !== 'docked') {
+      if (this.doorToggle.open) this.doorToggle.toggle();
+      this.doorTriggered = false;
+      this.enterSent = false;
+      this.model.doorLeaf.rotation.y = 0;
+    } else {
+      this.doorToggle.update(dt);
+      this.model.doorLeaf.rotation.y = this.doorToggle.t * (Math.PI * 0.5);
+      if (this.doorTriggered && !this.enterSent && !this.doorToggle.moving && this.doorToggle.open) {
+        this.enterSent = true;
+        this.onEnter?.();
+      }
+    }
+
+    // 8. Steam from the chimney tops.
     this.updateEmitters();
     this.steam.update(dt, this.emitters, WIND);
   }

@@ -68,6 +68,18 @@ export class PostFX {
     this.composer.addPass(new OutputPass());
   }
 
+  get sceneTarget(): THREE.WebGLRenderTarget {
+    return this.composer.renderTarget1;
+  }
+
+  /** Renders one frame of an empty scene so the bloom/grade/output programs compile behind the boot fade. */
+  warmUp(): void {
+    const prev = this.renderPass.scene;
+    this.renderPass.scene = new THREE.Scene();
+    this.render();
+    this.renderPass.scene = prev;
+  }
+
   setScene(scene: THREE.Scene): void {
     this.renderPass.scene = scene;
   }
