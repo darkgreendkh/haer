@@ -9,8 +9,15 @@ const GUST_FALL = 1.0;
 const BASE_STRENGTH = 1;
 const PEAK_STRENGTH = 3;
 
-/** Horizontal direction the mountain wind blows toward (east-south-east), as the drifting snow's shader blows it. */
+/**
+ * Horizontal unit direction the mountain wind blows toward (east-south-east): the one source for the drifting snow,
+ * the prayer flags (both get it as the uniform uWindDir) and the snow thrown up by the props. Never mutate it.
+ */
 export const WIND_DIR = new THREE.Vector3(0.88, 0, -0.46).normalize();
+/** The drifting snow sinks a little as it blows (vertical part added to WIND_DIR before normalising). */
+const DRIFT_DIP = -0.09;
+/** The prayer flags' cloth lifts a little as it blows (vertical part added to WIND_DIR before normalising). */
+const FLAG_LIFT = 0.08;
 
 export interface Wind {
   readonly strength: { value: number };    // 1 calm .. 3 in a gust; shared by drift and flags
@@ -76,11 +83,12 @@ uniform vec3 uCamera;
 uniform float uTravel;
 uniform float uTime;
 uniform float uStrength;
+uniform vec3 uWindDir;
 varying float vAlpha;
 
 void main() {
   vec3 box = vec3( ${DRIFT_BOX_XZ.toFixed(1)}, ${DRIFT_BOX_Y.toFixed(1)}, ${DRIFT_BOX_XZ.toFixed(1)} );
-  vec3 windDir = normalize( vec3( 0.88, -0.09, -0.46 ) );
+  vec3 windDir = normalize( uWindDir + vec3( 0.0, ${DRIFT_DIP.toFixed(2)}, 0.0 ) );
   float speedScale = 0.65 + 0.7 * aSeed.x;
   vec3 adv = windDir * ( uTravel * speedScale );
 
@@ -151,6 +159,7 @@ export function createDrift(wind: Wind): {
     uTravel: { value: 0 },
     uTime: { value: 0 },
     uStrength: wind.strength,
+    uWindDir: { value: WIND_DIR },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
@@ -195,6 +204,7 @@ attribute vec3 color;
 attribute vec3 aFlutter; // x: cloth hang 0..1, y: rope mid-span 0..1, z: phase
 uniform float uTime;
 uniform float uStrength;
+uniform vec3 uWindDir;
 varying vec3 vColor;
 varying vec3 vWorldNormal;
 
@@ -204,7 +214,7 @@ void main() {
   float ropeSway = aFlutter.y;
   float phase = aFlutter.z;
 
-  vec3 windDir = normalize( vec3( 0.88, 0.08, -0.46 ) );
+  vec3 windDir = normalize( uWindDir + vec3( 0.0, ${FLAG_LIFT.toFixed(2)}, 0.0 ) );
   float rate = 3.6 + 1.8 * uStrength;
   float wave = sin( uTime * rate + phase - cloth * 3.4 ) + 0.45 * sin( uTime * rate * 1.7 + phase * 1.9 - cloth * 5.5 );
 
@@ -372,6 +382,7 @@ export function createPrayerFlags(
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     uTime: { value: 0 },
     uStrength: wind.strength,
+    uWindDir: { value: WIND_DIR },
     uSunDir: { value: SUN_DIR.clone() },
     uPaper: styleUniforms.uPaper,
     uPaperStrength: styleUniforms.uPaperStrength,

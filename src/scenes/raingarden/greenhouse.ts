@@ -10,6 +10,7 @@ import { PieceCollector } from '../../render/meshUtil';
 import { createPaintedMaterial } from '../../render/painted';
 import type { Box } from '../interior/layout';
 import type { RoomBuild } from '../RoomBuild';
+import { ico } from '../world/propKit';
 import type { RaingardenLayout } from './layout';
 
 const COLORS = {
@@ -43,9 +44,6 @@ const DOOR_H = 2.3;
 const DOOR_SWING = THREE.MathUtils.degToRad(100);
 const SHUT_OFFSCREEN_Y = -1000;
 const POST = 0.08;
-/** Template for small leafy pieces: cloned and scaled per piece (cheaper than building a polyhedron each time). */
-const ICO = new THREE.IcosahedronGeometry(1, 0);
-const ico = (r: number): THREE.BufferGeometry => ICO.clone().scale(r, r, r);
 
 export interface Greenhouse extends RoomBuild {
   /** Feet of the player, for the door's close clearance; call every frame before interaction. */

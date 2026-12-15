@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { SNOWPEAK } from '../../../src/config';
-import { createDrift, createPrayerFlags, createWind } from '../../../src/scenes/snowpeak/wind';
+import { WIND_DIR, createDrift, createPrayerFlags, createWind } from '../../../src/scenes/snowpeak/wind';
 
 const DT = 1 / 60;
 
@@ -105,6 +105,22 @@ test('drift and flags read the shared wind strength', () => {
   flags.update(2.5);
   expect(flagMat.uniforms.uTime.value).toBe(2.5);
 
+  drift.dispose();
+  flags.dispose();
+});
+
+test('the drift and the flags blow along WIND_DIR, the one wind direction the props spray uses too', () => {
+  expect(WIND_DIR.y).toBe(0);
+  expect(WIND_DIR.length()).toBeCloseTo(1, 6);
+  const wind = createWind();
+  const drift = createDrift(wind);
+  const flags = createPrayerFlags([[new THREE.Vector3(0, 2, 0), new THREE.Vector3(4, 2, 0)]], wind);
+  for (const mat of [drift.points.material, flags.mesh.material] as THREE.ShaderMaterial[]) {
+    expect(mat.uniforms.uWindDir.value, 'fed WIND_DIR itself').toBe(WIND_DIR);
+    expect(mat.vertexShader).toMatch(/windDir = normalize\( uWindDir \+ vec3\( 0\.0, -?0\.\d+, 0\.0 \) \)/);
+    // No direction of its own hard-coded in the shader.
+    expect(mat.vertexShader).not.toMatch(/vec3\( 0\.88, -?0\.\d+, -0\.46 \)/);
+  }
   drift.dispose();
   flags.dispose();
 });

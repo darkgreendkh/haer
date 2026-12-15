@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { SNOWPEAK } from '../../config';
 import { mulberry32 } from '../../core/random';
 import type { Interactable } from '../../interact/Interactable';
-import { Swing, Toggle } from '../../interact/behaviours';
+import { Toggle } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 import { createPaintedMaterial } from '../../render/painted';
 import type { Box } from '../interior/layout';
 import type { RoomBuild } from '../RoomBuild';
 import { ParticleBurst } from '../world/burst';
+import { type PropPart, cappedSwing, ico, smooth, stick } from '../world/propKit';
 import type { SnowpeakLayout } from './layout';
 import { WIND_DIR, type Wind } from './wind';
 
@@ -96,63 +97,10 @@ const PINE_REGROW = 6;
 const SLIDE_TIME = 3.4;
 const PULL_TIME = 3.0;
 
-const ICO = new THREE.IcosahedronGeometry(1, 0);
-const ico = (r: number): THREE.BufferGeometry => ICO.clone().scale(r, r, r);
-
-const smooth = (t: number): number => {
-  const c = Math.min(1, Math.max(0, t));
-  return c * c * (3 - 2 * c);
-};
-
-/** One prop: its scene object, interactables, colliders and per-frame update. */
-interface Part {
-  object: THREE.Object3D;
-  interactables: Interactable[];
-  colliders?: Box[];
-  update?(dt: number, elapsed: number): void;
-}
-
-/** A cylinder piece from a to b (radius r0 at a, r1 at b). */
-function stick(c: PieceCollector, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, color: number, segs = 6): void {
-  const d = b.clone().sub(a);
-  const len = d.length();
-  const geo = new THREE.CylinderGeometry(r1, r0, len, segs);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-  const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-  const m = a.clone().add(b).multiplyScalar(0.5);
-  c.add(geo, color, m.x, m.y, m.z, e.y, e.x, e.z);
-}
-
 /** Shows or hides `o`; hidden, it is also taken off layer 0 so the interaction ray cannot pick it. */
 function setShown(o: THREE.Object3D, on: boolean): void {
   o.visible = on;
   o.traverse((c) => (on ? c.layers.enable(0) : c.layers.disable(0)));
-}
-
-/**
- * A pendulum kicked by a press: a press kicks it by `kick` rad unless it still swings that much (or was kicked this
- * frame), so mashing never winds it up.
- */
-function kickable(hz: number, damping: number, kick: number): { swing: Swing; kick(): void; update(dt: number): void } {
-  const swing = new Swing(hz, damping);
-  const omega = 2 * Math.PI * hz;
-  let prev = 0;
-  let speed = 0;
-  let kicked = false;
-  return {
-    swing,
-    kick() {
-      if (kicked || Math.hypot(swing.angle, speed / omega) >= kick) return;
-      swing.kick(kick * omega);
-      kicked = true;
-    },
-    update(dt) {
-      swing.update(dt);
-      speed = dt > 0 ? (swing.angle - prev) / dt : 0;
-      prev = swing.angle;
-      kicked = false;
-    },
-  };
 }
 
 /**
@@ -170,7 +118,7 @@ export function createSnowpeakProps(layout: SnowpeakLayout, wind: Wind): RoomBui
   snow.points.name = 'snowpeak-snow';
   group.add(snow.points);
 
-  const parts: Part[] = [
+  const parts: PropPart[] = [
     buildBell(layout, wind, snow),
     buildSnowman(layout, snow),
     buildIceAxe(layout),
@@ -212,7 +160,7 @@ export function createSnowpeakProps(layout: SnowpeakLayout, wind: Wind): RoomBui
 // ==========================================================================
 // The summit bell: rung, it swings, the wind gusts and the snow on the ridge is thrown up and blown away
 // ==========================================================================
-function buildBell(layout: SnowpeakLayout, wind: Wind, snow: ParticleBurst): Part {
+function buildBell(layout: SnowpeakLayout, wind: Wind, snow: ParticleBurst): PropPart {
   const [sx, sy, sz] = layout.summit;
   const pivot = new THREE.Group();
   pivot.name = 'snowpeak-bell';
@@ -234,7 +182,7 @@ function buildBell(layout: SnowpeakLayout, wind: Wind, snow: ParticleBurst): Par
   (bell.material as THREE.Material).side = THREE.DoubleSide;
   pivot.add(bell);
 
-  const swing = kickable(BELL_HZ, BELL_DAMPING, BELL_KICK);
+  const swing = cappedSwing(BELL_HZ, BELL_DAMPING, BELL_KICK);
   // The spray rises from the snow a little upwind of the frame, so it blows through it.
   const sprayAt = new THREE.Vector3(sx - WIND_DIR.x * 0.8, sy + 1.3, sz - WIND_DIR.z * 0.8);
   let sinceSnow = Infinity;
@@ -255,7 +203,7 @@ function buildBell(layout: SnowpeakLayout, wind: Wind, snow: ParticleBurst): Par
     update(dt) {
       sinceSnow += dt;
       swing.update(dt);
-      pivot.rotation.x = swing.swing.angle;
+      pivot.rotation.x = swing.angle;
     },
   };
 }
@@ -263,7 +211,7 @@ function buildBell(layout: SnowpeakLayout, wind: Wind, snow: ParticleBurst): Par
 // ==========================================================================
 // Snowman on the snow west of the deck: base, body, then a head with stone eyes and stick arms; then knocked down
 // ==========================================================================
-function buildSnowman(layout: SnowpeakLayout, snow: ParticleBurst): Part {
+function buildSnowman(layout: SnowpeakLayout, snow: ParticleBurst): PropPart {
   const [hx] = layout.hut.center;
   const deckFront = layout.hut.deck.min.z;
   const x = hx - 6.8;
@@ -400,7 +348,7 @@ function buildSnowman(layout: SnowpeakLayout, snow: ParticleBurst): Part {
 // ==========================================================================
 // Ice axe planted in the snow before the deck: pulled out, it leans on the hut wall beside the door; and back
 // ==========================================================================
-function buildIceAxe(layout: SnowpeakLayout): Part {
+function buildIceAxe(layout: SnowpeakLayout): PropPart {
   const doorX = layout.returnDoor.position[0];
   const front = layout.hut.center[2] - layout.hut.size[2] / 2;
   const pivot = new THREE.Group();
@@ -451,7 +399,7 @@ function buildIceAxe(layout: SnowpeakLayout): Part {
 // ==========================================================================
 // Cairn beside the mid-ridge trail: five stones, one per press, each dropped onto the last
 // ==========================================================================
-function buildCairn(layout: SnowpeakLayout): Part {
+function buildCairn(layout: SnowpeakLayout): PropPart {
   const [cx, cz] = layout.cairnSpot;
   const gy = layout.heightAt(cx, cz);
   const rng = mulberry32(SNOWPEAK.seed + 29);
@@ -511,7 +459,7 @@ function buildCairn(layout: SnowpeakLayout): Part {
 // ==========================================================================
 // Lantern on an iron hook beside the hut's east front window: lit and unlit by colour only
 // ==========================================================================
-function buildLantern(layout: SnowpeakLayout): Part {
+function buildLantern(layout: SnowpeakLayout): PropPart {
   const front = layout.hut.center[2] - layout.hut.size[2] / 2;
   const lantern = new THREE.Group();
   lantern.name = 'snowpeak-lantern';
@@ -545,7 +493,7 @@ function buildLantern(layout: SnowpeakLayout): Part {
   body.add(glass);
   lantern.add(body);
 
-  const sway = kickable(1.1, 1.6, 0.12);
+  const sway = cappedSwing(1.1, 1.6, 0.12);
   let lit = false;
   return {
     object: lantern,
@@ -561,7 +509,7 @@ function buildLantern(layout: SnowpeakLayout): Part {
     update(dt) {
       sway.update(dt);
       // Swings along the wall, never into it.
-      body.rotation.z = sway.swing.angle;
+      body.rotation.z = sway.angle;
     },
   };
 }
@@ -569,7 +517,7 @@ function buildLantern(layout: SnowpeakLayout): Part {
 // ==========================================================================
 // A little snowy pine west of the hut: its low branch shaken, it swings and drops its snow
 // ==========================================================================
-function buildPine(layout: SnowpeakLayout, snow: ParticleBurst): Part {
+function buildPine(layout: SnowpeakLayout, snow: ParticleBurst): PropPart {
   const [hx, , hz] = layout.hut.center;
   const tx = hx - 7.0;
   const tz = hz - 1.0;
@@ -617,7 +565,7 @@ function buildPine(layout: SnowpeakLayout, snow: ParticleBurst): Part {
 
   object.updateMatrixWorld(true);
   const shedAt = pivot.localToWorld(new THREE.Vector3(1.15, 0.12, 0));
-  const swing = kickable(PINE_HZ, PINE_DAMPING, PINE_KICK);
+  const swing = cappedSwing(PINE_HZ, PINE_DAMPING, PINE_KICK);
   let snowAmount = 1;
   return {
     object,
@@ -633,7 +581,7 @@ function buildPine(layout: SnowpeakLayout, snow: ParticleBurst): Part {
     colliders: [{ center: [tx, gy + 1.0, tz], size: [0.9, 2.0, 0.9] }],
     update(dt) {
       swing.update(dt);
-      pivot.rotation.set(0, 0.3 * swing.swing.angle, swing.swing.angle);
+      pivot.rotation.set(0, 0.3 * swing.angle, swing.angle);
       if (snowAmount < 1) {
         snowAmount = Math.min(1, snowAmount + dt / PINE_REGROW);
         snowCap.scale.y = 0.1 + 0.9 * snowAmount;
@@ -645,7 +593,7 @@ function buildPine(layout: SnowpeakLayout, snow: ParticleBurst): Part {
 // ==========================================================================
 // Sled at the top of the run beside the hut: pushed, it slides about 8 m down and stops; pulled back up again
 // ==========================================================================
-function buildSled(layout: SnowpeakLayout): Part {
+function buildSled(layout: SnowpeakLayout): PropPart {
   const [fx, fz] = layout.sledRun.from;
   const [tx, tz] = layout.sledRun.to;
   const len = Math.hypot(tx - fx, tz - fz);

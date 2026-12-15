@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PORTAL, RAINGARDEN } from '../../config';
 import type { Interactable } from '../../interact/Interactable';
-import { Pulse, Spinner, Swing, Toggle } from '../../interact/behaviours';
+import { Pulse, Spinner, Toggle } from '../../interact/behaviours';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector } from '../../render/meshUtil';
 import { addOutline } from '../../render/outline';
@@ -10,6 +10,7 @@ import { createPaintedMaterial } from '../../render/painted';
 import type { Box } from '../interior/layout';
 import type { RoomBuild } from '../RoomBuild';
 import { ParticleBurst } from '../world/burst';
+import { type PropPart, cappedSwing, ico, smooth, stick } from '../world/propKit';
 import type { RippleRings } from '../world/ripples';
 import { ARCH_LEG, ARCH_RISE } from './garden';
 import type { RaingardenLayout } from './layout';
@@ -99,33 +100,6 @@ const BIRD_BACK = 1.3;
 const BIRD_TIME = 1.6;
 const BIRD_LOOK = 0.55;
 
-const ICO = new THREE.IcosahedronGeometry(1, 0);
-const ico = (r: number): THREE.BufferGeometry => ICO.clone().scale(r, r, r);
-
-const smooth = (t: number): number => {
-  const c = Math.min(1, Math.max(0, t));
-  return c * c * (3 - 2 * c);
-};
-
-/** One prop: its scene object, interactables, colliders and per-frame update. */
-interface Part {
-  object: THREE.Object3D;
-  interactables: Interactable[];
-  colliders?: Box[];
-  update?(dt: number, elapsed: number): void;
-}
-
-/** A cylinder piece from a to b (radius r0 at a, r1 at b). */
-function stick(c: PieceCollector, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, color: number, segs = 6): void {
-  const d = b.clone().sub(a);
-  const len = d.length();
-  const geo = new THREE.CylinderGeometry(r1, r0, len, segs);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-  const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-  const m = a.clone().add(b).multiplyScalar(0.5);
-  c.add(geo, color, m.x, m.y, m.z, e.y, e.x, e.z);
-}
-
 /** A flat triangle (both faces lit with a double-sided material). */
 function triangle(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -163,7 +137,7 @@ export function createRaingardenProps(layout: RaingardenLayout, ripples: RippleR
   drops.points.name = 'raingarden-drops';
   group.add(drops.points);
 
-  const parts: Part[] = [
+  const parts: PropPart[] = [
     buildRoofVent(layout),
     buildShrubBranch(layout, drops),
     buildArchSpray(layout, drops),
@@ -199,7 +173,7 @@ export function createRaingardenProps(layout: RaingardenLayout, ripples: RippleR
 // ==========================================================================
 // Greenhouse roof vent: two glazed panels hinged either side of the ridge, pushed open from inside
 // ==========================================================================
-function buildRoofVent(layout: RaingardenLayout): Part {
+function buildRoofVent(layout: RaingardenLayout): PropPart {
   const { interior, door, eaveHeight } = layout.greenhouse;
   const [dx, fy, z0] = door.position;
   const z1 = interior.max.z + 0.1;
@@ -260,11 +234,7 @@ function buildRoofVent(layout: RaingardenLayout): Part {
  */
 function shakeable(pivot: THREE.Group, axes: THREE.Vector3, origin: THREE.Vector3, petal: number, drops: ParticleBurst):
   { item: Interactable; update(dt: number): void } {
-  const swing = new Swing(BRANCH_HZ, BRANCH_DAMPING);
-  const omega = 2 * Math.PI * BRANCH_HZ;
-  let prev = 0;
-  let speed = 0;
-  let kicked = false;
+  const swing = cappedSwing(BRANCH_HZ, BRANCH_DAMPING, BRANCH_KICK);
   return {
     item: {
       object: pivot,
@@ -272,23 +242,18 @@ function shakeable(pivot: THREE.Group, axes: THREE.Vector3, origin: THREE.Vector
       interact: () => {
         drops.emit(origin, DROPS_PER_SHAKE, 1.2, 0.4);
         drops.emit(origin, PETALS_PER_SHAKE, 0.8, 0.35, petal);
-        if (kicked || Math.hypot(swing.angle, speed / omega) >= BRANCH_KICK) return;
-        swing.kick(BRANCH_KICK * omega);
-        kicked = true;
+        swing.kick();
       },
     },
     update(dt: number) {
       swing.update(dt);
-      speed = dt > 0 ? (swing.angle - prev) / dt : 0;
-      prev = swing.angle;
-      kicked = false;
       pivot.rotation.set(axes.x * swing.angle, axes.y * swing.angle, axes.z * swing.angle);
     },
   };
 }
 
 /** A flowering branch reaching out of the shrub nearest (5.2, -17) toward the south path, at about hand height. */
-function buildShrubBranch(layout: RaingardenLayout, drops: ParticleBurst): Part {
+function buildShrubBranch(layout: RaingardenLayout, drops: ParticleBurst): PropPart {
   const sh = layout.shrubs.reduce((a, b) => (Math.hypot(b.x - 5.2, b.z + 17) < Math.hypot(a.x - 5.2, a.z + 17) ? b : a));
   const r = sh.radius;
   const toward = sh.x > 0 ? -1 : 1;
@@ -329,7 +294,7 @@ function buildShrubBranch(layout: RaingardenLayout, drops: ParticleBurst): Part 
 }
 
 /** A spray of roses hanging from the arch's top on the side facing the shed, swinging across the path. */
-function buildArchSpray(layout: RaingardenLayout, drops: ParticleBurst): Part {
+function buildArchSpray(layout: RaingardenLayout, drops: ParticleBurst): PropPart {
   const [ax, az] = layout.arbour.center;
   const half = layout.arbour.span / 2;
   const u = 0.55; // across the arch from its centre, as a fraction of the half span
@@ -368,7 +333,7 @@ function buildArchSpray(layout: RaingardenLayout, drops: ParticleBurst): Part {
 // ==========================================================================
 // Lily pad by the south rim of the pond: tipped, it lifts its outer side and spills its water into a ripple
 // ==========================================================================
-function buildLilyPad(layout: RaingardenLayout, ripples: RippleRings): Part {
+function buildLilyPad(layout: RaingardenLayout, ripples: RippleRings): PropPart {
   const { pond } = layout;
   const a = -Math.PI / 2 + 0.25;
   const ca = Math.cos(a);
@@ -457,7 +422,7 @@ function buildLilyPad(layout: RaingardenLayout, ripples: RippleRings): Part {
 // ==========================================================================
 // Birdhouse on the tree at the end of the 'birdhouse' walk, facing it: knocked, a little bird looks out and back in
 // ==========================================================================
-function buildBirdhouse(layout: RaingardenLayout): Part {
+function buildBirdhouse(layout: RaingardenLayout): PropPart {
   const walk = layout.paths.birdhouse;
   const [ex, , ez] = walk[walk.length - 1];
   const tree = layout.trees.reduce((a, b) => (Math.hypot(b.x - ex, b.z - ez) < Math.hypot(a.x - ex, a.z - ez) ? b : a));
@@ -540,7 +505,7 @@ function buildBirdhouse(layout: RaingardenLayout): Part {
 // ==========================================================================
 // Pinwheel on a stick in a bed by the south path
 // ==========================================================================
-function buildPinwheel(layout: RaingardenLayout): Part {
+function buildPinwheel(layout: RaingardenLayout): PropPart {
   const bed = layout.flowerBeds[0];
   const toward = bed.center[0] > 0 ? -1 : 1;
   const x = bed.center[0] + toward * (bed.radius - 1.2);
@@ -594,7 +559,7 @@ function buildPinwheel(layout: RaingardenLayout): Part {
 // ==========================================================================
 // Garden lamps along the south path and their switch by the shed door
 // ==========================================================================
-function buildGardenLamps(layout: RaingardenLayout): Part {
+function buildGardenLamps(layout: RaingardenLayout): PropPart {
   const object = new THREE.Group();
   object.name = 'raingarden-lamps';
   const colliders: Box[] = [];

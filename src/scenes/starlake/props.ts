@@ -10,6 +10,7 @@ import { createPaintedMaterial } from '../../render/painted';
 import type { SkyUniforms } from '../grassland/sky';
 import type { Box } from '../interior/layout';
 import type { RoomBuild } from '../RoomBuild';
+import { cappedSwing, smooth } from '../world/propKit';
 import type { RippleRings } from '../world/ripples';
 import type { StarlakeLayout } from './layout';
 
@@ -76,11 +77,6 @@ const SCOPE_TOTAL = SCOPE_RAISE + SCOPE_METEOR + SCOPE_LOWER;
 const CHIME_TUBES = [0.42, 0.34, 0.5, 0.3, 0.46];
 /** One tap swings a tube about this far (rad); a tube still swinging more than this ignores further taps. */
 const CHIME_KICK = 0.3;
-
-const smooth = (t: number): number => {
-  const c = Math.min(1, Math.max(0, t));
-  return c * c * (3 - 2 * c);
-};
 
 /**
  * The starlit lake's interactables: four jetty lanterns (each lights its own glint on the lake), a moored boat that
@@ -424,16 +420,8 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
     pivot.add(mesh);
     chime.add(pivot);
     const hz = 1.15 + 0.17 * k;
-    return {
-      pivot,
-      axis: a,
-      swing: new Swing(hz, 0.8),
-      omega: 2 * Math.PI * hz,
-      sign: k % 2 === 0 ? 1 : -1,
-      prev: 0,
-      speed: 0,
-      kicked: false,
-    };
+    // The kicks alternate in sign; a tube already swinging a full tap's worth ignores the tap.
+    return { pivot, axis: a, swing: cappedSwing(hz, 0.8, CHIME_KICK, k % 2 === 0 ? 1 : -1) };
   });
   group.add(chime);
 
@@ -441,21 +429,13 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
     object: chime,
     prompt: () => '碰一下风铃',
     interact: () => {
-      for (const t of chimeTubes) {
-        // Swing amplitude from the angle and its rate; a tube already swinging a full tap's worth ignores the tap.
-        if (t.kicked || Math.hypot(t.swing.angle, t.speed / t.omega) >= CHIME_KICK) continue;
-        t.swing.kick(t.sign * CHIME_KICK * t.omega);
-        t.kicked = true;
-      }
+      for (const t of chimeTubes) t.swing.kick();
     },
   });
   updaters.push((dt, elapsed) => {
     for (let k = 0; k < chimeTubes.length; k++) {
       const t = chimeTubes[k];
       t.swing.update(dt);
-      t.speed = dt > 0 ? (t.swing.angle - t.prev) / dt : 0;
-      t.prev = t.swing.angle;
-      t.kicked = false;
       const angle = t.swing.angle + 0.03 * Math.sin(elapsed * 0.9 + k * 1.3);
       t.pivot.rotation.set(angle * Math.cos(t.axis), 0, angle * Math.sin(t.axis));
     }
