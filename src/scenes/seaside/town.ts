@@ -3,7 +3,7 @@ import { PORTAL } from '../../config';
 import { mulberry32 } from '../../core/random';
 import { PieceCollector } from '../../render/meshUtil';
 import { addOutline } from '../../render/outline';
-import { createPaintedMaterial } from '../../render/painted';
+import { buildHeightMesh } from '../world/terrain';
 import { SEASIDE_PALETTE, type SeasideHouse, type SeasideLayout } from './layout';
 
 export const TERRAIN_SIZE = 160;
@@ -11,12 +11,6 @@ export const TERRAIN_SAMPLES = 65;
 
 /** Builds the vertex-coloured coastal terrain mesh (cobble lane, plaza, grass cliffs, rocky headlands). */
 export function buildSeasideTerrain(layout: SeasideLayout): THREE.Mesh {
-  const segs = TERRAIN_SAMPLES - 1;
-  const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, segs, segs);
-  geo.rotateX(-Math.PI / 2);
-
-  const pos = geo.getAttribute('position');
-  const colors = new Float32Array(pos.count * 3);
   const col = new THREE.Color();
   const cCobble = new THREE.Color(SEASIDE_PALETTE.cobble);
   const cQuay = new THREE.Color(0xd0c4ae);
@@ -24,46 +18,28 @@ export function buildSeasideTerrain(layout: SeasideLayout): THREE.Mesh {
   const cCliff = new THREE.Color(SEASIDE_PALETTE.cliff);
   const cSand = new THREE.Color(0x9a9176);
 
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const y = layout.landHeightAt(x, z);
-    pos.setY(i, y);
+  return buildHeightMesh({
+    heightAt: layout.landHeightAt,
+    size: TERRAIN_SIZE,
+    samples: TERRAIN_SAMPLES,
+    name: 'seaside-terrain',
+    colorAt(x, z, y, slope) {
+      const onLane = Math.abs(x) <= 5.4 && z >= 3.5 && z <= 27.2;
+      const onPlaza = Math.abs(x) <= 17.0 && z >= -4.8 && z <= 4.5;
+      const onQuay = Math.abs(x) <= 26.2 && z >= -12.2 && z <= -4.5;
 
-    // Estimate local slope for cliff colouring
-    const hx = layout.landHeightAt(x + 1.0, z) - y;
-    const hz = layout.landHeightAt(x, z + 1.0) - y;
-    const slope = Math.hypot(hx, hz);
-
-    const onLane = Math.abs(x) <= 5.4 && z >= 3.5 && z <= 27.2;
-    const onPlaza = Math.abs(x) <= 17.0 && z >= -4.8 && z <= 4.5;
-    const onQuay = Math.abs(x) <= 26.2 && z >= -12.2 && z <= -4.5;
-
-    if (onQuay) {
-      col.copy(cQuay);
-    } else if (onLane || onPlaza) {
-      // Subtle cobblestone tone variation
-      const checker = ((Math.floor(x * 0.7) + Math.floor(z * 0.7)) & 1) === 0 ? 1.0 : 0.94;
-      col.copy(cCobble).multiplyScalar(checker);
-    } else if (y < 0.25) {
-      col.copy(cSand);
-    } else if (slope > 0.42 || y < 2.4) {
-      col.copy(cCliff);
-    } else {
-      col.copy(cGrass);
-    }
-    col.toArray(colors, i * 3);
-  }
-
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-
-  const mat = createPaintedMaterial({ vertexColors: true });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'seaside-terrain';
-  mesh.receiveShadow = true;
-  mesh.castShadow = false;
-  return mesh;
+      if (onQuay) return cQuay;
+      if (onLane || onPlaza) {
+        // Subtle cobblestone tone variation
+        const checker = ((Math.floor(x * 0.7) + Math.floor(z * 0.7)) & 1) === 0 ? 1.0 : 0.94;
+        return col.copy(cCobble).multiplyScalar(checker);
+      }
+      if (y < 0.25) return cSand;
+      // Steep slopes and the low shore are cliff rock
+      if (slope > 0.42 || y < 2.4) return cCliff;
+      return cGrass;
+    },
+  });
 }
 
 /** Builds the stone quay seawall, flagstone pier, mooring bollards, and lane curbs as one merged mesh. */
@@ -359,36 +335,6 @@ export function buildSeasideVista(layout: SeasideLayout, seed: number): THREE.Gr
   group.add(islandMesh);
 
   return group;
-}
-
-/** Builds the teal lintel gem mounted above the blue house's return door. */
-export function buildReturnDoorGem(layout: SeasideLayout): THREE.Mesh {
-  const [rx, ry, rz] = layout.returnDoor.position;
-  const mat = new THREE.MeshBasicMaterial({ color: SEASIDE_PALETTE.gemTeal });
-  const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), mat);
-  mesh.name = 'return-door-gem';
-  // Clear of the frame (lintel top at doorHeight + 0.12) and just proud of the facade, so no tip shows in the doorway.
-  mesh.position.set(rx, ry + PORTAL.doorHeight + 0.32, rz - PORTAL.wallDepth - 0.06);
-  return mesh;
-}
-
-/** Adds coastal terrain heightfield to `physics`. */
-export function populateSeasideHeightfield(layout: SeasideLayout, physics: {
-  addHeightfield(heights: Float32Array, samples: number, size: number): void;
-}): void {
-  const samples = TERRAIN_SAMPLES;
-  const size = TERRAIN_SIZE;
-  const heights = new Float32Array(samples * samples);
-  const cell = size / (samples - 1);
-  // Rapier column-major: k = i * samples + j (i -> x, j -> z)
-  for (let i = 0; i < samples; i++) {
-    const x = -size / 2 + i * cell;
-    for (let j = 0; j < samples; j++) {
-      const z = -size / 2 + j * cell;
-      heights[i * samples + j] = layout.landHeightAt(x, z);
-    }
-  }
-  physics.addHeightfield(heights, samples, size);
 }
 
 /** Adds all static layout box colliders + boundary wall to `physics`. */

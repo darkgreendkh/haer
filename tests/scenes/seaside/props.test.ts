@@ -1,38 +1,15 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
-import { INTERACT, PLAYER, SEASIDE } from '../../../src/config';
-import type { SceneContext } from '../../../src/core/GameScene';
-import { InteractionSystem } from '../../../src/interact/InteractionSystem';
+import { SEASIDE } from '../../../src/config';
 import { initPhysics } from '../../../src/physics/PhysicsWorld';
 import { SeasideScene } from '../../../src/scenes/seaside/SeasideScene';
 import { createSeasideLayout } from '../../../src/scenes/seaside/layout';
 import { createSeasideProps } from '../../../src/scenes/seaside/props';
+import { expectReachable, lightSnapshot, makeCtx, sceneBudget, type Zone } from '../../helpers/worldChecks';
 
 beforeAll(async () => {
   await initPhysics();
 });
-
-function lightSnapshot(root: THREE.Object3D): Array<[string, boolean]> {
-  const out: Array<[string, boolean]> = [];
-  root.traverse((o) => {
-    if ((o as THREE.Light).isLight) out.push([o.type, o.visible]);
-  });
-  return out;
-}
-
-function makeCtx(): SceneContext {
-  return {
-    renderer: {} as THREE.WebGLRenderer,
-    camera: new THREE.PerspectiveCamera(70, 1, 0.1, 1000),
-    renderTarget: null,
-    goTo: () => {},
-    preload: () => {},
-    isReady: () => false,
-    release: () => {},
-    has: () => false,
-    yieldFrame: () => Promise.resolve(),
-  };
-}
 
 test('the seaside has between 5 and 10 interactables (the return door not counted)', () => {
   const layout = createSeasideLayout(SEASIDE.seed);
@@ -186,73 +163,18 @@ test('lanterns toggle without adding or hiding lights', () => {
 });
 
 test('every interactable is reachable: some standing point within reach sees it unoccluded', async () => {
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   const scene = new SeasideScene();
   await scene.load(makeCtx());
-  scene.scene.updateMatrixWorld(true);
-
   const layout = createSeasideLayout(SEASIDE.seed);
-  const sys = new InteractionSystem({ setPrompt: () => {} });
 
   // Sample walkable standing zones: lane, plaza, quay, pier
-  const zones: Array<{ x0: number; x1: number; z0: number; z1: number; step: number }> = [
+  const zones: Zone[] = [
     { x0: -3.6, x1: 3.6, z0: 4.0, z1: 25.0, step: 0.9 },     // lane & upper terrace
     { x0: -10.8, x1: 10.8, z0: -4.2, z1: 4.0, step: 1.0 },   // harbour plaza
     { x0: -23.0, x1: 23.0, z0: -11.5, z1: -4.5, step: 1.2 }, // quay
     { x0: -2.2, x1: 2.2, z0: -33.2, z1: -11.5, step: 1.0 },  // pier
   ];
-
-  for (const item of scene.interactables) {
-    if (item.prompt() === null) continue;
-    const aimPoints: THREE.Vector3[] = [];
-    const box = new THREE.Box3().setFromObject(item.object);
-    if (!box.isEmpty()) aimPoints.push(box.getCenter(new THREE.Vector3()));
-    item.object.traverse((o) => {
-      const im = o as THREE.InstancedMesh;
-      if (im.isInstancedMesh) {
-        const m4 = new THREE.Matrix4();
-        const p = new THREE.Vector3();
-        for (let i = 0; i < im.count; i++) {
-          im.getMatrixAt(i, m4);
-          p.setFromMatrixPosition(m4).applyMatrix4(im.matrixWorld);
-          aimPoints.push(p.clone());
-        }
-        return;
-      }
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || m.name === 'outline' || !m.visible) return;
-      const mb = new THREE.Box3().setFromObject(m);
-      if (!mb.isEmpty()) aimPoints.push(mb.getCenter(new THREE.Vector3()));
-    });
-
-    const reach = item.reach ?? INTERACT.reach;
-    let picked = false;
-
-    for (const z of zones) {
-      for (let x = z.x0; x <= z.x1 && !picked; x += z.step) {
-        for (let gz = z.z0; gz <= z.z1 && !picked; gz += z.step) {
-          const ground = scene.physics.castRayDown(x, gz, layout.heightAt(x, gz) + 2.0);
-          if (ground === null || Math.abs(ground - layout.heightAt(x, gz)) > 0.35) continue;
-          const eyeY = ground + PLAYER.eyeHeight;
-
-          for (const target of aimPoints) {
-            const dist = Math.hypot(x - target.x, eyeY - target.y, gz - target.z);
-            if (dist < 0.35 || dist > reach - 0.05) continue;
-            camera.position.set(x, eyeY, gz);
-            camera.lookAt(target);
-            camera.updateMatrixWorld(true);
-            const hit = sys.update(camera, scene.physics, scene.interactables, false, true);
-            if (hit === item) {
-              picked = true;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    expect(picked, `item "${item.prompt()}" (${item.object.name}) was not reachable`).toBe(true);
-  }
+  expectReachable(scene, zones, layout.heightAt);
 
   scene.dispose();
 });
@@ -292,19 +214,7 @@ test('every interactable mesh owns its material', () => {
 test('the whole seaside stays within budget after adding props', async () => {
   const scene = new SeasideScene();
   await scene.load(makeCtx());
-  let drawCalls = 0;
-  let triangles = 0;
-  let shadowLights = 0;
-  scene.scene.traverse((o) => {
-    if ((o as THREE.Light).isLight && (o as THREE.Light).castShadow) shadowLights++;
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || !m.visible) return;
-    drawCalls++;
-    const idx = m.geometry.index;
-    const count = idx ? idx.count : (m.geometry.getAttribute('position')?.count ?? 0);
-    triangles += count / 3;
-  });
-
+  const { drawCalls, triangles, shadowLights } = sceneBudget(scene.scene);
   expect(shadowLights).toBe(1);
   expect(drawCalls).toBeLessThanOrEqual(SEASIDE.maxDrawCalls);
   expect(triangles).toBeLessThanOrEqual(SEASIDE.maxTriangles);

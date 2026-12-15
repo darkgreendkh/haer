@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, beforeEach, expect, test } from 'vitest';
 import { INTERIOR, PLAYER, PORTAL } from '../../src/config';
-import type { GameScene, SceneContext } from '../../src/core/GameScene';
+import type { GameScene } from '../../src/core/GameScene';
 import { SceneManager, type Fader } from '../../src/core/SceneManager';
 import { PhysicsWorld, initPhysics } from '../../src/physics/PhysicsWorld';
 import { PlayerController } from '../../src/player/PlayerController';
@@ -10,6 +10,7 @@ import { mapSpawn, portalMatrix } from '../../src/portal/portalMath';
 import { InteriorScene } from '../../src/scenes/interior/InteriorScene';
 import { magicDoorState } from '../../src/scenes/interior/magicDoorState';
 import { SeasideScene } from '../../src/scenes/seaside/SeasideScene';
+import { makeCtx } from '../helpers/worldChecks';
 
 beforeAll(async () => {
   await initPhysics();
@@ -70,17 +71,14 @@ test('walking from the hall through the magic door to the seaside and back keeps
   const preloadPromises: Promise<boolean>[] = [];
 
   let manager!: SceneManager;
-  const context: SceneContext = {
-    renderer: {} as THREE.WebGLRenderer,
+  const context = makeCtx({
     camera,
-    renderTarget: null,
     goTo: (id, spawnId) => { void manager.goTo(id, spawnId); },
     preload: (id) => { preloadPromises.push(manager.preload(id)); },
     isReady: (id) => manager.isReady(id),
     release: (id) => { manager.release(id); },
     has: (id) => manager.has(id),
-    yieldFrame: () => Promise.resolve(),
-  };
+  });
 
   manager = new SceneManager({
     fader,
@@ -228,17 +226,14 @@ test('leaving the castle by the front door releases the interior and the preload
   const goToPromises: Promise<boolean>[] = [];
 
   let manager!: SceneManager;
-  const context: SceneContext = {
-    renderer: {} as THREE.WebGLRenderer,
+  const context = makeCtx({
     camera,
-    renderTarget: null,
     goTo: (id, spawnId) => { goToPromises.push(manager.goTo(id, spawnId)); },
     preload: (id) => { preloadPromises.push(manager.preload(id)); },
     isReady: (id) => manager.isReady(id),
     release: (id) => { manager.release(id); },
     has: (id) => manager.has(id),
-    yieldFrame: () => Promise.resolve(),
-  };
+  });
 
   manager = new SceneManager({
     fader,

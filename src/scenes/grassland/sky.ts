@@ -17,24 +17,46 @@ const SUN_GLOW_COLOR = new THREE.Color(0xffe2b0);
 
 const SKY_RADIUS = 1500;
 
-const VERT = /* glsl */ `
-varying vec3 vDir;
-void main() {
-  vDir = position;
-  // Rotation-only view: the sky stays centred on the camera wherever the player walks.
-  gl_Position = projectionMatrix * vec4( mat3( viewMatrix ) * position, 1.0 );
+export interface SkyOptions {
+  horizon: THREE.Color;
+  zenith: THREE.Color;
+  glowColor: THREE.Color;
+  /** Unit vector toward the sun or moon. */
+  glowDir: THREE.Vector3;
+  /** 0 = the grassland sun halo; > 0 = a crisp disc of this angular radius (radians), e.g. the moon. */
+  discRadius: number;
+  /** 0..1 star density, fading out toward the horizon, twinkling with uTime. */
+  stars: number;
+  /** Watercolour noise strength, 1 = grassland. */
+  wash: number;
 }
-`;
 
-const FRAG = /* glsl */ `
+export type SkyUniforms = Record<string, THREE.IUniform>;
+
+/** The grassland afternoon. */
+const GRASSLAND_SKY: SkyOptions = {
+  horizon: HORIZON_COLOR,
+  zenith: ZENITH_COLOR,
+  glowColor: SUN_GLOW_COLOR,
+  glowDir: SUN_DIRECTION,
+  discRadius: 0,
+  stars: 0,
+  wash: 1,
+};
+
+/**
+ * GLSL: the sky uniforms plus `vec3 skyColor( vec3 dir )` for a unit direction (no paper grain, no tone mapping).
+ * Other shaders (a lake's reflection) include it and share the sky's uniforms.
+ */
+export const SKY_GLSL = /* glsl */ `
 uniform vec3 uHorizon;
 uniform vec3 uZenith;
 uniform vec3 uSunGlow;
 uniform vec3 uSunDir;
 uniform float uTime;
-uniform sampler2D uPaper;
-uniform float uPaperStrength;
-varying vec3 vDir;
+uniform float uDiscRadius;
+uniform float uStars;
+uniform float uWash;
 
 float hash3( vec3 p ) {
   p = fract( p * 0.3183099 + 0.1 );
@@ -57,28 +79,75 @@ float fbm( vec3 p ) {
   return 0.55 * valueNoise( p ) + 0.3 * valueNoise( p * 2.1 ) + 0.15 * valueNoise( p * 4.3 );
 }
 
-void main() {
-  vec3 dir = normalize( vDir );
+/** Fades the sky's details toward the horizon, where it meets the fully fogged terrain. */
+float skyFade( vec3 dir ) {
+  return smoothstep( 0.0, 0.25, max( dir.y, 0.0 ) );
+}
+
+vec3 skyColor( vec3 dir ) {
   float up = max( dir.y, 0.0 );
   // Everything except the plain horizon colour fades out toward the horizon, so the sky meets the
   // fully fogged terrain with no visible step.
-  float fade = smoothstep( 0.0, 0.25, up );
+  float fade = skyFade( dir );
 
   // Slowly drifting low-frequency noise: uneven watercolour washes.
   vec3 drift = vec3( uTime * 0.004, 0.0, uTime * 0.0015 );
   float n1 = fbm( dir * 2.5 + drift );
   float n2 = fbm( dir * 5.0 - drift * 1.7 + 11.0 );
 
-  float t = smoothstep( 0.0, 0.65, pow( up, 0.8 ) + ( n1 - 0.5 ) * 0.12 * fade );
+  float t = smoothstep( 0.0, 0.65, pow( up, 0.8 ) + ( n1 - 0.5 ) * 0.12 * uWash * fade );
   vec3 col = mix( uHorizon, uZenith, t );
-  col *= 1.0 + ( n2 - 0.5 ) * 0.1 * fade;
+  col *= 1.0 + ( n2 - 0.5 ) * 0.1 * uWash * fade;
 
-  float d = max( dot( dir, uSunDir ), 0.0 );
-  float halo = 0.3 * pow( d, 6.0 ) + 0.9 * pow( d, 300.0 );
-  col += uSunGlow * halo * fade;
+  float d = dot( dir, uSunDir );
+  if ( uDiscRadius > 0.0 ) {
+    // A crisp disc (the moon) with a soft rim a few percent of its radius wide.
+    float ang = acos( clamp( d, -1.0, 1.0 ) );
+    col += uSunGlow * ( 1.0 - smoothstep( uDiscRadius * 0.9, uDiscRadius, ang ) ) * fade;
+  } else {
+    float s = max( d, 0.0 );
+    float halo = 0.3 * pow( s, 6.0 ) + 0.9 * pow( s, 300.0 );
+    col += uSunGlow * halo * fade;
+  }
+
+  if ( uStars > 0.0 ) {
+    // One candidate star per grid cell of the direction; a hashed fraction of cells is lit, slowly twinkling.
+    // Lit cores reach about 1.2-2.4 linear, above the 0.85 bloom threshold.
+    vec3 p = dir * 140.0;
+    vec3 cell = floor( p );
+    float h = hash3( cell );
+    vec3 jitter = vec3( hash3( cell + 17.1 ), hash3( cell + 31.7 ), hash3( cell + 47.3 ) ) * 0.6 + 0.2;
+    float r = length( fract( p ) - jitter );
+    float core = 1.0 - smoothstep( 0.06, 0.16, r );
+    float lit = step( 1.0 - 0.07 * uStars, h );
+    float twinkle = 0.75 + 0.25 * sin( uTime * ( 0.6 + 1.6 * hash3( cell + 5.3 ) ) + h * 40.0 );
+    col += vec3( 1.0, 0.96, 0.88 ) * ( 2.4 * lit * core * twinkle * fade );
+  }
+  return col;
+}
+`;
+
+const VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  // Rotation-only view: the sky stays centred on the camera wherever the player walks.
+  gl_Position = projectionMatrix * vec4( mat3( viewMatrix ) * position, 1.0 );
+}
+`;
+
+const FRAG = /* glsl */ `
+${SKY_GLSL}
+uniform sampler2D uPaper;
+uniform float uPaperStrength;
+varying vec3 vDir;
+
+void main() {
+  vec3 dir = normalize( vDir );
+  vec3 col = skyColor( dir );
 
   float paper = texture2D( uPaper, gl_FragCoord.xy / 256.0 ).r;
-  col *= 1.0 + ( paper - 0.5 ) * 2.0 * uPaperStrength * fade;
+  col *= 1.0 + ( paper - 0.5 ) * 2.0 * uPaperStrength * skyFade( dir );
 
   gl_FragColor = vec4( col, 1.0 );
   #include <tonemapping_fragment>
@@ -86,16 +155,26 @@ void main() {
 }
 `;
 
-/** Camera-centred watercolour sky dome: horizon-to-zenith wash, sun halo, drifting noise, paper grain. */
-export function createSky(): { mesh: THREE.Mesh; update(elapsed: number): void } {
-  const uTime = { value: 0 };
+/**
+ * Camera-centred watercolour sky dome: horizon-to-zenith wash, sun halo or moon disc, optional stars, drifting
+ * noise, paper grain. With no options it is the grassland sky. Options only set uniforms, so every sky shares
+ * one shader program; `uniforms` are the SKY_GLSL uniforms (shared objects, so uTime updates reach every user).
+ */
+export function createSky(opts?: Partial<SkyOptions>): { mesh: THREE.Mesh; uniforms: SkyUniforms; update(elapsed: number): void } {
+  const o = { ...GRASSLAND_SKY, ...opts };
+  const uniforms: SkyUniforms = {
+    uHorizon: { value: o.horizon.clone() },
+    uZenith: { value: o.zenith.clone() },
+    uSunGlow: { value: o.glowColor.clone() },
+    uSunDir: { value: o.glowDir.clone() },
+    uTime: { value: 0 },
+    uDiscRadius: { value: o.discRadius },
+    uStars: { value: o.stars },
+    uWash: { value: o.wash },
+  };
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      uHorizon: { value: HORIZON_COLOR },
-      uZenith: { value: ZENITH_COLOR },
-      uSunGlow: { value: SUN_GLOW_COLOR },
-      uSunDir: { value: SUN_DIRECTION },
-      uTime,
+      ...uniforms,
       uPaper: styleUniforms.uPaper,
       uPaperStrength: styleUniforms.uPaperStrength,
     },
@@ -114,8 +193,9 @@ export function createSky(): { mesh: THREE.Mesh; update(elapsed: number): void }
   mesh.receiveShadow = false;
   return {
     mesh,
+    uniforms,
     update(elapsed: number) {
-      uTime.value = elapsed;
+      uniforms.uTime.value = elapsed;
     },
   };
 }
