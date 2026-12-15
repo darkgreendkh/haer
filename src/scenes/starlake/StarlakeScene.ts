@@ -20,6 +20,7 @@ import {
   buildTreeline,
   buildTrees,
 } from './shore';
+import { createStarlakeAmbience } from './sound';
 
 /** Toward the moon: low over the far (south) shore and a little east, seen across the lake from the boathouse. */
 const MOON_DIR = new THREE.Vector3(0.35, 0.48, -0.8).normalize();
@@ -38,6 +39,7 @@ export class StarlakeScene extends WorldScene {
     // Stage 1: layout
     const layout = createStarlakeLayout(STARLAKE.seed);
     this.places = layout.paths;
+    this.ambience = (kit) => createStarlakeAmbience(kit);
     this.stillTarget = new THREE.Vector3(2, 3.5, -25);
     await ctx.yieldFrame();
 

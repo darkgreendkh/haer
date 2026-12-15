@@ -7,6 +7,10 @@ import type { RoomBuild } from '../RoomBuild';
 import type { Box, Layout } from './layout';
 import { WORLD_DIAL, magicDoorState } from './magicDoorState';
 
+/** Where the hearth and the wall clock are (hall coordinates), for placing their sounds. */
+export const FIREPLACE_POS = { x: -6.35, y: 0.22, z: 1.0 };
+export const CLOCK_POS = { x: 6.88, y: 2.0, z: -2.35 };
+
 export const FIRE = {
   maxLevel: 3,
   decaySeconds: 40,
@@ -109,7 +113,7 @@ const DEFAULT_DOOR_HANDLE: HallDoorHandle = {
   worldReady: () => true,
 };
 
-export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_HANDLE): RoomBuild {
+export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_HANDLE): RoomBuild & { fireLevel(): number } {
   const group = new THREE.Group();
   group.name = 'room-hall';
   const interactables: Interactable[] = [];
@@ -248,7 +252,7 @@ export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_
 
   const fireGroup = new THREE.Group();
   fireGroup.name = 'hall-fireplace-interact';
-  fireGroup.position.set(-6.35, 0.22, 1.0);
+  fireGroup.position.set(FIREPLACE_POS.x, FIREPLACE_POS.y, FIREPLACE_POS.z);
 
   const logs = new PieceCollector()
     .cyl(0.08, 0.09, 0.62, 0x4d301e, 0, 0.1, 0, 8, Math.PI / 2, 0.35)
@@ -504,7 +508,7 @@ export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_
   // ============================================================================
   const clockGroup = new THREE.Group();
   clockGroup.name = 'hall-wall-clock';
-  clockGroup.position.set(6.88, 2.0, -2.35);
+  clockGroup.position.set(CLOCK_POS.x, CLOCK_POS.y, CLOCK_POS.z);
 
   const clockCase = new PieceCollector()
     .box(0.18, 0.62, 0.42, DARK_WOOD, 0, 0, 0)
@@ -540,6 +544,7 @@ export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_
     interactables,
     lights,
     colliders,
+    fireLevel: () => fireLevel,
     update(dt: number, elapsed: number) {
       for (let i = 0; i < updaters.length; i++) updaters[i](dt, elapsed);
     },

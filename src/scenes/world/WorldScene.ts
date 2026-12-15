@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Ambience } from '../../audio/AmbienceDirector';
+import type { SoundKit } from '../../audio/kit';
 import { LIGHTING, PORTAL, RENDER } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
 import type { Interactable } from '../../interact/Interactable';
@@ -45,6 +47,8 @@ export abstract class WorldScene implements GameScene {
   protected places: Record<string, Waypoint[]> = {};
   /** Set in build(): the still pose looks from the spawn eye toward this point. */
   protected stillTarget = new THREE.Vector3();
+  /** Set in build(): this world's background sound (see AmbienceDirector). */
+  protected ambience?: (kit: SoundKit) => Ambience;
 
   private _physics?: PhysicsWorld;
   private ctx?: SceneContext;
@@ -72,6 +76,10 @@ export abstract class WorldScene implements GameScene {
 
   addInteractable(item: Interactable): void {
     this._interactables.push(item);
+  }
+
+  createAmbience(kit: SoundKit): Ambience | null {
+    return this.ambience?.(kit) ?? null;
   }
 
   /** Creates the physics world, awaits build(), then precompiles (the GameScene contract). */

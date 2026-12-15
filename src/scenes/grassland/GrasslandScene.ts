@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Ambience } from '../../audio/AmbienceDirector';
+import type { SoundKit } from '../../audio/kit';
 import { LIGHTING, RENDER, WORLD } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
 import type { Interactable } from '../../interact/Interactable';
@@ -14,6 +16,7 @@ import { createClouds } from './clouds';
 import { type GrassField, createGrassField } from './grass';
 import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
+import { createGrasslandAmbience } from './sound';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 
 export const heightAt = createHeightFn(WORLD.seed);
@@ -120,6 +123,10 @@ export class GrasslandScene implements GameScene {
       if (porch) return porch;
     }
     return { position: new THREE.Vector3(0, heightAt(0, 0), 0), yaw: 0 };
+  }
+
+  createAmbience(kit: SoundKit): Ambience {
+    return createGrasslandAmbience(kit);
   }
 
   stillPose(): StillPose {

@@ -20,6 +20,7 @@ import {
   buildSnowpeakTerrain,
   buildSummitFrame,
 } from './summit';
+import { createSnowpeakAmbience } from './sound';
 import { type Wind, createDrift, createPrayerFlags, createWind } from './wind';
 
 const HORIZON = new THREE.Color(0xdfe9f2);
@@ -40,6 +41,7 @@ export class SnowpeakScene extends WorldScene {
     // Stage 1: layout
     const layout = createSnowpeakLayout(SNOWPEAK.seed);
     this.places = layout.paths;
+    this.ambience = (kit) => createSnowpeakAmbience(kit, { windStrength: () => this.wind.strength.value });
     // Frame the ascending ridge, foreground prayer flags, flanking sea of clouds and distant mountain range together.
     this.stillTarget = new THREE.Vector3(layout.summit[0], layout.summit[1] - 4.5, layout.summit[2]);
     await ctx.yieldFrame();

@@ -20,6 +20,7 @@ import {
   disableFrustumCulling,
   populateSeasideColliders,
 } from './town';
+import { createSeasideAmbience } from './sound';
 
 /** Low-west warm afternoon sun direction for the seaside town. */
 const SEASIDE_SUN_DIR = new THREE.Vector3(-0.82, 0.42, 0.39).normalize();
@@ -33,6 +34,7 @@ export class SeasideScene extends WorldScene {
     // Stage 1: Layout
     const layout = createSeasideLayout(SEASIDE.seed);
     this.places = layout.paths;
+    this.ambience = (kit) => createSeasideAmbience(kit);
     this.stillTarget = new THREE.Vector3(0, 2.2, -16);
     await ctx.yieldFrame();
 

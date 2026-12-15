@@ -69,7 +69,7 @@ export interface GameScene {
   /** Fixed camera for ?still=1. */
   stillPose?(): StillPose;
   /** Background sound while this is the current scene (see AmbienceDirector); scenes without one are silent. */
-  createAmbience?(kit: SoundKit): Ambience;
+  createAmbience?(kit: SoundKit): Ambience | null;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
 }

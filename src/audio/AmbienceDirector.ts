@@ -14,7 +14,7 @@ export interface Ambience {
 /** What the director needs from a scene. */
 export interface AmbienceSource {
   readonly id: string;
-  createAmbience?(kit: SoundKit): Ambience;
+  createAmbience?(kit: SoundKit): Ambience | null;
 }
 
 interface Voice {

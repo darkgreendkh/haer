@@ -25,6 +25,7 @@ import { buildGreenhousePlants, createGreenhouse } from './greenhouse';
 import { FOG_FAR, FOG_NEAR, createRaingardenLayout } from './layout';
 import { buildRaingardenClutter, createRaingardenProps } from './props';
 import { createRain } from './rain';
+import { createRaingardenAmbience } from './sound';
 import { FOG_COLOR, createGardenWater, createSplashes } from './water';
 
 /** Overcast light from high above, a little from the south-east. */
@@ -42,6 +43,7 @@ export class RaingardenScene extends WorldScene {
     // Stage 1: layout
     const layout = createRaingardenLayout(RAINGARDEN.seed);
     this.places = layout.paths;
+    this.ambience = (kit) => createRaingardenAmbience(kit, layout);
     this.stillTarget = new THREE.Vector3(0, 2.2, 0);
     await ctx.yieldFrame();
 

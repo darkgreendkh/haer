@@ -124,3 +124,31 @@ export function createKit(ctx: BaseAudioContext, rng: () => number = Math.random
     range(a, b) { return a + (b - a) * rng(); },
   };
 }
+
+/** Smooth 1-D value noise in [0, 1]: slow, natural-feeling drift for gusts and swells (one unit of t per wobble). */
+export function wobble(t: number, seed = 0): number {
+  const i = Math.floor(t);
+  const f = t - i;
+  const h = (n: number) => {
+    const x = Math.sin((n + seed * 101.3) * 127.1) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const u = f * f * (3 - 2 * f);
+  return h(i) + (h(i + 1) - h(i)) * u;
+}
+
+/** smoothstep(a, b, x) as in GLSL. */
+export function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Wraps a node in a stereo position (-1 left .. 1 right) where the browser supports it. */
+export function panned(kit: SoundKit, out: AudioNode, pan: number): AudioNode {
+  const ctx = kit.ctx as BaseAudioContext & { createStereoPanner?: () => StereoPannerNode };
+  if (typeof ctx.createStereoPanner !== 'function') return out;
+  const p = ctx.createStereoPanner();
+  p.pan.value = pan;
+  p.connect(out);
+  return p;
+}
