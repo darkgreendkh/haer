@@ -62,6 +62,30 @@ test('clouds drift along +X at 2 m/s and wrap past 900 m, shrinking to nothing a
   expect(cloud.scale.x).toBeLessThan(0.001);
 });
 
+test('createClouds honours colour and height range and is unchanged without options', () => {
+  const baseline = createClouds(77, 12).group;
+  const emptyOpts = createClouds(77, 12, {}).group;
+  expect(puffPositions(emptyOpts)).toEqual(puffPositions(baseline));
+  const basePuff = baseline.children[0].children[0] as THREE.Mesh;
+  expect((basePuff.material as THREE.MeshToonMaterial).color.getHex()).toBe(0xccc8c2);
+
+  const custom = createClouds(77, 14, { color: 0xbac3cf, minHeight: -48, maxHeight: -30, fieldRadius: 420 });
+  expect(custom.group.children).toHaveLength(14);
+  for (const cloud of custom.group.children) {
+    expect(cloud.position.y).toBeGreaterThanOrEqual(-48);
+    expect(cloud.position.y).toBeLessThanOrEqual(-30);
+    expect(Math.hypot(cloud.position.x, cloud.position.z)).toBeLessThanOrEqual(420);
+    const puff = cloud.children[0] as THREE.Mesh;
+    expect((puff.material as THREE.MeshToonMaterial).color.getHex()).toBe(0xbac3cf);
+  }
+
+  const c0 = custom.group.children[0];
+  c0.position.x = 419;
+  custom.update(1);
+  expect(c0.position.x).toBeCloseTo(-419, 10);
+  expect(c0.scale.x).toBeLessThan(0.02);
+});
+
 test('painted materials keep the fog chunk after the style patch', () => {
   const mat = createPaintedMaterial({});
   expect(mat.fog).toBe(true);

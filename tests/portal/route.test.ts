@@ -11,6 +11,7 @@ import { InteriorScene } from '../../src/scenes/interior/InteriorScene';
 import { magicDoorState } from '../../src/scenes/interior/magicDoorState';
 import { SeasideScene } from '../../src/scenes/seaside/SeasideScene';
 import { RaingardenScene } from '../../src/scenes/raingarden/RaingardenScene';
+import { SnowpeakScene } from '../../src/scenes/snowpeak/SnowpeakScene';
 import { StarlakeScene } from '../../src/scenes/starlake/StarlakeScene';
 import { makeCtx } from '../helpers/worldChecks';
 
@@ -19,6 +20,7 @@ const WORLDS = [
   { dial: 0, id: 'seaside', make: (): GameScene => new SeasideScene() },
   { dial: 1, id: 'starlake', make: (): GameScene => new StarlakeScene() },
   { dial: 2, id: 'raingarden', make: (): GameScene => new RaingardenScene() },
+  { dial: 3, id: 'snowpeak', make: (): GameScene => new SnowpeakScene() },
 ];
 
 beforeAll(async () => {

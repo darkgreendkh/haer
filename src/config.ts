@@ -134,3 +134,19 @@ export const RAINGARDEN = {
   rainDrops: 5000, rainBox: 30, rainSpeed: 9, puddles: 12, ripples: 16, splashInterval: 0.35,
   maxDrawCalls: 220, maxTriangles: 600_000,
 };
+
+/** Snowy mountain summit world tuning and render budget. */
+export const SNOWPEAK = {
+  seed: 4810,
+  playableHalfX: 55,
+  playableHalfZ: 70,
+  maxWalkSlopeDeg: 25,
+  cloudSeaDepth: 60,
+  footprints: 80,
+  footprintSpacing: 0.7,
+  footprintLife: 40,
+  drift: 600,
+  gustTime: 4,
+  maxDrawCalls: 220,
+  maxTriangles: 600_000,
+};

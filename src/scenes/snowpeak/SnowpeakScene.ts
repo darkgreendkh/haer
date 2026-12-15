@@ -1,0 +1,140 @@
+import * as THREE from 'three';
+import { SNOWPEAK } from '../../config';
+import type { SceneContext } from '../../core/GameScene';
+import type { PhysicsWorld } from '../../physics/PhysicsWorld';
+import { createClouds } from '../grassland/clouds';
+import { createSky } from '../grassland/sky';
+import { WORLD_DIAL } from '../interior/magicDoorState';
+import { WorldScene } from '../world/WorldScene';
+import { addHeightfield } from '../world/terrain';
+import { createCloudSea } from './cloudsea';
+import { createFootprints } from './footprints';
+import { FOG_FAR, FOG_NEAR, createSnowpeakLayout } from './layout';
+import {
+  TERRAIN_SAMPLES,
+  TERRAIN_SIZE,
+  buildDistantPeaks,
+  buildHut,
+  buildRidgeRocks,
+  buildSnowpeakTerrain,
+  buildSummitFrame,
+} from './summit';
+import { type Wind, createDrift, createPrayerFlags, createWind } from './wind';
+
+/** Crisp plateau sunlight shining across the ridge from the east-south-east. */
+const KEY_DIR = new THREE.Vector3(0.58, 0.72, -0.38).normalize();
+const HORIZON = new THREE.Color(0xdfe9f2);
+const ZENITH = new THREE.Color(0x3f78c0);
+const SUN_GLOW = new THREE.Color(0xfff4de);
+
+const GEM_COLOR = WORLD_DIAL.find((w) => w.id === 'snowpeak')!.color;
+
+/** 雪山山顶: a wide snowy ridge above a sea of clouds, a stone hut with the return door, prayer flags, drifting snow and footprints. */
+export class SnowpeakScene extends WorldScene {
+  readonly id = 'snowpeak';
+  readonly wind: Wind = createWind();
+
+  protected async build(ctx: SceneContext, physics: PhysicsWorld): Promise<void> {
+    // Stage 1: layout
+    const layout = createSnowpeakLayout(SNOWPEAK.seed);
+    this.places = layout.paths;
+    // Frame the ascending ridge, foreground prayer flags, flanking sea of clouds and distant mountain range together.
+    this.stillTarget = new THREE.Vector3(layout.summit[0], layout.summit[1] - 4.5, layout.summit[2]);
+    await ctx.yieldFrame();
+
+    // Stage 2: plateau sky, distant pale-blue fog, warm sun and cool alpine hemisphere fill
+    this.scene.background = HORIZON.clone();
+    this.scene.fog = new THREE.Fog(HORIZON.clone(), FOG_NEAR, FOG_FAR);
+    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x9aa6b8, 0.8));
+    this.addKeyLight({ color: 0xfff6ea, intensity: 4.2, direction: KEY_DIR });
+    const sky = createSky({
+      horizon: HORIZON,
+      zenith: ZENITH,
+      glowColor: SUN_GLOW,
+      glowDir: KEY_DIR,
+      discRadius: 0,
+      stars: 0,
+      wash: 0.8,
+    });
+    this.scene.add(sky.mesh);
+    this.onUpdate((frame) => {
+      this.wind.update(frame.dt);
+      sky.update(frame.elapsed);
+    });
+    await ctx.yieldFrame();
+
+    // Stage 3: ridge terrain
+    this.scene.add(buildSnowpeakTerrain(layout));
+    await ctx.yieldFrame();
+
+    // Stage 4: stone-and-timber hut and wooden front deck
+    this.scene.add(buildHut(layout));
+    await ctx.yieldFrame();
+
+    // Stage 5: summit bell frame and corner tie posts
+    this.scene.add(buildSummitFrame(layout));
+    await ctx.yieldFrame();
+
+    // Stage 6: bare rock outcrops and overlook stones
+    this.scene.add(buildRidgeRocks(layout));
+    await ctx.yieldFrame();
+
+    // Stage 7: distant snow peaks rising out of the cloud sea
+    this.scene.add(buildDistantPeaks(layout, SNOWPEAK.seed));
+    await ctx.yieldFrame();
+
+    // Stage 8: drifting cumulus puffs around the cloud sea (frustumCulled disabled for oblique portal views)
+    const clouds = createClouds(SNOWPEAK.seed + 19, 16, {
+      color: 0xbac3cf,
+      minHeight: layout.cloudSeaY - 6,
+      maxHeight: layout.cloudSeaY + 14,
+      fieldRadius: 540,
+    });
+    clouds.group.traverse((o) => {
+      o.frustumCulled = false;
+    });
+    this.scene.add(clouds.group);
+    this.onUpdate((frame) => clouds.update(frame.dt));
+    await ctx.yieldFrame();
+
+    // Stage 9: sea of clouds
+    const cloudSea = createCloudSea(layout, HORIZON);
+    this.scene.add(cloudSea.mesh);
+    this.onUpdate((frame) => cloudSea.update(frame.elapsed));
+    this.onDispose(() => cloudSea.dispose());
+    await ctx.yieldFrame();
+
+    // Stage 10: prayer flags
+    const flags = createPrayerFlags(layout.flagLines, this.wind);
+    this.scene.add(flags.mesh);
+    this.onUpdate((frame) => flags.update(frame.elapsed));
+    this.onDispose(() => flags.dispose());
+    await ctx.yieldFrame();
+
+    // Stage 11: wind-blown snow drift
+    const drift = createDrift(this.wind);
+    this.scene.add(drift.points);
+    this.onUpdate((frame) => drift.update(frame.dt, frame.elapsed, frame.camera.position));
+    this.onDispose(() => drift.dispose());
+    await ctx.yieldFrame();
+
+    // Stage 12: snow footprints
+    const footprints = createFootprints(layout);
+    this.scene.add(footprints.mesh);
+    this.onUpdate((frame) => footprints.update(frame.dt, frame.player));
+    this.onDispose(() => footprints.dispose());
+    await ctx.yieldFrame();
+
+    // Stage 13: terrain heightfield
+    addHeightfield(physics, layout.landHeightAt, TERRAIN_SIZE, TERRAIN_SAMPLES);
+    await ctx.yieldFrame();
+
+    // Stage 14: structure, rock and cliff-railing colliders; the railings and the boundary wall are invisible guards
+    this.addColliders(layout.colliders);
+    physics.addBoundaryWall(90, 50, 64, { guard: true });
+    await ctx.yieldFrame();
+
+    // Stage 15: return door in the hut's south wall
+    this.addReturnDoor({ anchor: layout.returnDoor, gemColor: GEM_COLOR });
+  }
+}

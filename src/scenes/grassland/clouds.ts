@@ -17,25 +17,42 @@ const EDGE_FADE = 150;
  */
 const CLOUD_COLOR = 0xccc8c2;
 
-function edgeScale(x: number): number {
-  return THREE.MathUtils.smoothstep(FIELD_RADIUS - Math.abs(x), 0, EDGE_FADE);
+export interface CloudOptions {
+  color?: number;
+  minHeight?: number;
+  maxHeight?: number;
+  fieldRadius?: number;
 }
 
-/** Flattened-sphere cumulus drifting along +X. Deterministic for a given seed. */
-export function createClouds(seed: number, count = DEFAULT_COUNT): { group: THREE.Group; update(dt: number): void } {
+function edgeScale(x: number, fieldRadius: number, edgeFade: number): number {
+  return THREE.MathUtils.smoothstep(fieldRadius - Math.abs(x), 0, edgeFade);
+}
+
+/** Flattened-sphere cumulus drifting along +X. Deterministic for a given seed; unchanged when `opts` is omitted. */
+export function createClouds(
+  seed: number,
+  count = DEFAULT_COUNT,
+  opts?: CloudOptions,
+): { group: THREE.Group; update(dt: number): void } {
   const rng = mulberry32(seed);
+  const color = opts?.color ?? CLOUD_COLOR;
+  const minHeight = opts?.minHeight ?? MIN_HEIGHT;
+  const maxHeight = opts?.maxHeight ?? MAX_HEIGHT;
+  const fieldRadius = opts?.fieldRadius ?? FIELD_RADIUS;
+  const edgeFade = opts?.fieldRadius !== undefined ? Math.min(EDGE_FADE, fieldRadius * 0.2) : EDGE_FADE;
+
   const geometry = new THREE.SphereGeometry(1, 16, 10);
-  const material = createPaintedMaterial({ color: CLOUD_COLOR });
-  // Clouds sit 600-1300 m away, beyond fogFar: scene fog would flatten them to the horizon colour.
+  const material = createPaintedMaterial({ color });
+  // Clouds sit far out, often beyond fogFar: scene fog would flatten them to the horizon colour.
   material.fog = false;
 
   const group = new THREE.Group();
   group.name = 'clouds';
   for (let c = 0; c < count; c++) {
     const cloud = new THREE.Group();
-    const r = FIELD_RADIUS * Math.sqrt(rng());
+    const r = fieldRadius * Math.sqrt(rng());
     const a = rng() * Math.PI * 2;
-    cloud.position.set(r * Math.cos(a), MIN_HEIGHT + rng() * (MAX_HEIGHT - MIN_HEIGHT), r * Math.sin(a));
+    cloud.position.set(r * Math.cos(a), minHeight + rng() * (maxHeight - minHeight), r * Math.sin(a));
     cloud.rotation.y = (rng() - 0.5) * 0.6;
 
     const puffs = 5 + Math.floor(rng() * 5);
@@ -51,7 +68,7 @@ export function createClouds(seed: number, count = DEFAULT_COUNT): { group: THRE
       puff.receiveShadow = false;
       cloud.add(puff);
     }
-    cloud.scale.setScalar(edgeScale(cloud.position.x));
+    cloud.scale.setScalar(edgeScale(cloud.position.x, fieldRadius, edgeFade));
     group.add(cloud);
   }
 
@@ -60,8 +77,8 @@ export function createClouds(seed: number, count = DEFAULT_COUNT): { group: THRE
     update(dt: number) {
       for (const cloud of group.children) {
         cloud.position.x += DRIFT_SPEED * dt;
-        if (cloud.position.x > FIELD_RADIUS) cloud.position.x -= 2 * FIELD_RADIUS;
-        cloud.scale.setScalar(edgeScale(cloud.position.x));
+        if (cloud.position.x > fieldRadius) cloud.position.x -= 2 * fieldRadius;
+        cloud.scale.setScalar(edgeScale(cloud.position.x, fieldRadius, edgeFade));
       }
     },
   };

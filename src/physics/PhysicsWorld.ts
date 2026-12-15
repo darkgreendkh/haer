@@ -76,8 +76,11 @@ export class PhysicsWorld {
     this.addCollider(desc);
   }
 
-  /** Ring of thin boxes whose inner faces lie on (or just inside) `radius`; spans y in [-height, height]. */
-  addBoundaryWall(radius: number, height: number, segments = 64): void {
+  /**
+   * Ring of thin boxes whose inner faces lie on (or just inside) `radius`; spans y in [-height, height].
+   * `guard: true` makes every box an invisible guard (blocks the player, never occludes interaction).
+   */
+  addBoundaryWall(radius: number, height: number, segments = 64, opts: { guard?: boolean } = {}): void {
     const thickness = 1;
     const half = Math.PI / segments;
     const centerR = radius * Math.cos(half) + thickness / 2;
@@ -88,6 +91,8 @@ export class PhysicsWorld {
         { x: Math.cos(theta) * centerR, y: 0, z: Math.sin(theta) * centerR },
         { x: thickness / 2, y: height, z: halfLen },
         -theta,
+        0,
+        opts,
       );
     }
   }
