@@ -199,7 +199,6 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
   boat.add(cleat, rope, hullPivot);
   group.add(boat);
   const sternTie = new THREE.Vector3(mooring.x, mooring.y + 0.45, mooring.z + 1.4);
-  rope.scale.z = rope.position.distanceTo(sternTie);
   rope.lookAt(sternTie);
 
   /** Distance out from the mooring along the jetty (toward -Z) and its rate. */
@@ -442,7 +441,6 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
   });
 
   group.add(posts.build('starlake-lantern-posts', 0x2b1d14));
-
 
   return {
     group,

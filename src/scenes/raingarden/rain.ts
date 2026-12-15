@@ -92,7 +92,8 @@ export function createRain(shelters: THREE.Box3[]): { mesh: THREE.Mesh; shelterU
   const pos = new Float32Array(n * 4 * 3);
   const corner = new Float32Array(n * 4 * 2);
   const rand = new Float32Array(n * 4);
-  const index = new Uint16Array(n * 6);
+  // 16-bit indices reach vertex 65535: past 16,383 drops (4 vertices each) they would wrap silently.
+  const index = n * 4 > 65535 ? new Uint32Array(n * 6) : new Uint16Array(n * 6);
   const corners = [[-1, 0], [1, 0], [-1, 1], [1, 1]];
   for (let i = 0; i < n; i++) {
     const x = rng();

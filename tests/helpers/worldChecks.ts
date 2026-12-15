@@ -24,13 +24,20 @@ export function makeCtx(overrides?: Partial<SceneContext>): SceneContext {
   };
 }
 
-/** Visible meshes (one draw call each), their triangles, and the shadow-casting lights under `root`. */
+/**
+ * Visible meshes and points (one draw call each: fireflies, rain drops, bursts, drift), the meshes' triangles, and the
+ * shadow-casting lights under `root`.
+ */
 export function sceneBudget(root: THREE.Object3D): { drawCalls: number; triangles: number; shadowLights: number } {
   let drawCalls = 0;
   let triangles = 0;
   let shadowLights = 0;
   root.traverse((o) => {
     if ((o as THREE.Light).isLight && (o as THREE.Light).castShadow) shadowLights++;
+    if ((o as THREE.Points).isPoints) {
+      if (o.visible) drawCalls++;
+      return;
+    }
     const m = o as THREE.Mesh;
     if (!m.isMesh || !m.visible) return;
     drawCalls++;
@@ -72,7 +79,9 @@ export async function stageDurations(make: () => GameScene, runs = 3): Promise<n
     for (let i = 1; i < stamps.length; i++) out.push(stamps[i] - stamps[i - 1]);
     return out;
   };
-  await measure(); // warm-up, discarded
+  // Warm-up, discarded. This hides first-visit JIT and module-setup cost on purpose: the 30 ms gate the world tests
+  // apply is a smoke test for the ~8 ms per-stage browser target, not a measurement of a cold first load.
+  await measure();
   const all: number[][] = [];
   for (let r = 0; r < runs; r++) all.push(await measure());
   return all[0].map((_, i) => Math.min(...all.map((run) => run[i] ?? Infinity)));

@@ -92,3 +92,24 @@ test('rain is one draw call that never gets culled', () => {
   expect(mat.uniforms.uBox.value).toBe(RAINGARDEN.rainBox);
   rain.dispose();
 });
+
+test('the rain index buffer widens to 32 bits past 16,383 drops', () => {
+  const saved = RAINGARDEN.rainDrops;
+  try {
+    for (const n of [16384, 20000]) {
+      RAINGARDEN.rainDrops = n;
+      const rain = createRain([]);
+      const index = rain.mesh.geometry.index!;
+      expect(index.array, `${n} drops`).toBeInstanceOf(Uint32Array);
+      expect(index.count).toBe(n * 6);
+      expect(index.getX(index.count - 1)).toBe(n * 4 - 1);
+      rain.dispose();
+    }
+    RAINGARDEN.rainDrops = 16383;
+    const small = createRain([]);
+    expect(small.mesh.geometry.index!.array).toBeInstanceOf(Uint16Array);
+    small.dispose();
+  } finally {
+    RAINGARDEN.rainDrops = saved;
+  }
+});
