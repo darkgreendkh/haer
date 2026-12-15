@@ -68,6 +68,39 @@ test('fireflies scatter from a player standing among them and come home after th
   ff.dispose();
 });
 
+test('fireflies stay clear of a player running through the meadow', () => {
+  const layout = createStarlakeLayout(STARLAKE.seed);
+  const p = new THREE.Vector3();
+  const home = new THREE.Vector3();
+  const [, mz] = layout.meadow.center;
+  // Runs at PLAYER.runSpeed in straight lines across the meadow (south to north, 12 m either side of its centre),
+  // each aimed straight at one firefly, which is the hardest case: it can only flee ahead of the player.
+  // Reaction window: the first 0.2 s of each run (every run starts well clear of the fireflies, so it is a margin).
+  const REACTION = 0.2;
+  const dt = 1 / 60;
+  const frames = Math.round(24 / PLAYER.runSpeed / dt);
+  const player = new THREE.Vector3();
+  let checked = 0;
+  for (let target = 0; target < STARLAKE.fireflies; target += 20) {
+    const ff = createFireflies(layout, STARLAKE.seed);
+    ff.homeOf(target, home);
+    const x = home.x;
+    for (let f = 1; f <= frames; f++) {
+      const z = mz - 12 + PLAYER.runSpeed * f * dt;
+      player.set(x, layout.heightAt(x, z), z);
+      ff.update(dt, f * dt, player);
+      if (f * dt < REACTION) continue;
+      for (let i = 0; i < STARLAKE.fireflies; i++) {
+        ff.positionOf(i, p);
+        expect(distToBody(p, player), `run at firefly ${target}, frame ${f}: firefly ${i} too close`).toBeGreaterThanOrEqual(PLAYER.capsuleRadius + 0.3);
+      }
+      checked++;
+    }
+    ff.dispose();
+  }
+  expect(checked).toBeGreaterThan(8 * 150);
+});
+
 test('firefly homes hang 0.5 to 2.5 m above the meadow', () => {
   const layout = createStarlakeLayout(STARLAKE.seed);
   const ff = createFireflies(layout, STARLAKE.seed);

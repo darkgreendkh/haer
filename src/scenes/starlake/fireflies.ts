@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { STARLAKE } from '../../config';
+import { PLAYER, STARLAKE } from '../../config';
 import { mulberry32 } from '../../core/random';
 import type { StarlakeLayout } from './layout';
 
-/** Horizontal speed of a firefly darting away from the player, m/s. */
-const SCATTER_SPEED = 4;
+/** Horizontal speed of a firefly darting away from the player, m/s: faster than the player can run. */
+const SCATTER_SPEED = 1.5 * PLAYER.runSpeed;
 /** Fireflies settle this far outside scatterRadius; the player within scatterRadius + CALM_MARGIN keeps them away. */
 const SCATTER_CLEARANCE = 0.3;
 const CALM_MARGIN = 1;

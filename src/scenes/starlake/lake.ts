@@ -9,6 +9,13 @@ import { TREELINE_COLOR } from './shore';
 const LAKE_DISC_RADIUS = 40;
 /** Deep water seen straight down, mixed under the reflection by the Fresnel term. */
 const DEEP_COLOR = new THREE.Color(0x0c1426);
+/**
+ * The moon's reflection: a soft Gaussian lobe (angular width in radians) around the moon's direction, added after
+ * the Fresnel mix with this gain on the sky's moon colour, so its core stays above the bloom threshold like the sky's
+ * moon. Wider than the disc (0.03 rad), so the perturbed normal breaks it into a soft, shimmering patch rather than
+ * cutting the crisp disc into hard-edged pieces.
+ */
+export const MOON_GLINT = { width: 0.05, gain: 1.2 };
 
 const VERT = /* glsl */ `
 varying vec3 vWorldPos;
@@ -29,6 +36,8 @@ uniform float uTreeBase;
 uniform float uTreeRadius;
 uniform vec3 uTreeColor;
 uniform vec3 uDeep;
+uniform float uGlintWidth;
+uniform float uGlintGain;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform sampler2D uPaper;
@@ -52,7 +61,7 @@ float lakeHash( vec2 p ) {
 float lakeNoise( vec2 p ) {
   vec2 i = floor( p );
   vec2 f = fract( p );
-  f = f * f * ( 3.0 - 2.0 * f );
+  f = f * f * f * ( f * ( f * 6.0 - 15.0 ) + 10.0 ); // quintic: a smooth gradient, no faceted cell edges
   return mix( mix( lakeHash( i ), lakeHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( lakeHash( i + vec2( 0.0, 1.0 ) ), lakeHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
@@ -77,8 +86,9 @@ void main() {
   R.y = max( R.y, 0.002 );
   R = normalize( R );
 
-  // The sky (stars, moon) mirrored.
-  vec3 refl = skyColor( R );
+  // The sky wash and the stars mirrored; the moon is added below as its own soft glint.
+  vec3 refl = skyWash( R ) + skyStars( R );
+  float tree = 0.0;
 
   // The treeline mirrored: follow R to the treeline cylinder and compare with its top edge there.
   vec2 p = vWorldPos.xz;
@@ -91,7 +101,7 @@ void main() {
     vec3 hit = vWorldPos + R * t;
     float h = lakeTreelineHeight( atan( hit.z, hit.x ) );
     float aa = 0.002 * t + 0.05;
-    float tree = 1.0 - smoothstep( h - aa, h + aa, hit.y );
+    tree = 1.0 - smoothstep( h - aa, h + aa, hit.y );
     float fogT = smoothstep( uFogNear, uFogFar, distance( cameraPosition, vWorldPos ) + t );
     refl = mix( refl, mix( uTreeColor, uHorizon, fogT ), tree );
   }
@@ -99,6 +109,11 @@ void main() {
   float cosV = clamp( dot( -V, N ), 0.0, 1.0 );
   float fresnel = mix( 0.6, 0.95, pow( 1.0 - cosV, 4.0 ) );
   vec3 col = mix( uDeep, refl, fresnel );
+
+  // The moon mirrored: bright like the sky's moon (not dimmed by the Fresnel mix), soft-edged, and broken up and
+  // shimmering wherever the ripples and noise tilt the normal.
+  float moonAng = acos( clamp( dot( R, uSunDir ), -1.0, 1.0 ) ) / uGlintWidth;
+  col += uSunGlow * uGlintGain * exp( -moonAng * moonAng ) * skyFade( uSunDir ) * ( 1.0 - tree );
 
   float paper = texture2D( uPaper, gl_FragCoord.xy / 256.0 ).r;
   col *= 1.0 + ( paper - 0.5 ) * 2.0 * uPaperStrength;
@@ -112,8 +127,8 @@ void main() {
 }
 
 /**
- * Mirror-calm lake at layout.waterY: reflect(view, normal) looks up the shared sky (so stars and the moon appear in
- * the water), reflected directions below the treeline's edge take the treeline colour, ripples and fine noise
+ * Mirror-calm lake at layout.waterY: reflect(view, normal) looks up the shared sky (so the wash and the stars appear
+ * in the water, and the moon as a soft, bright glint around its mirror direction), reflected directions below the treeline's edge take the treeline colour, ripples and fine noise
  * bend the normal, Fresnel 0.6-0.95 over deep water. Near shore scenery is not reflected (no extra render pass).
  * Shares the sky's uniform objects (uTime included) and the ripple rings' uniforms.
  */
@@ -131,6 +146,8 @@ export function createLake(layout: StarlakeLayout, sky: SkyUniforms, ripples: Ri
       uTreeRadius: { value: treeline.radius },
       uTreeColor: { value: TREELINE_COLOR },
       uDeep: { value: DEEP_COLOR },
+      uGlintWidth: { value: MOON_GLINT.width },
+      uGlintGain: { value: MOON_GLINT.gain },
       uFogNear: { value: FOG_NEAR },
       uFogFar: { value: FOG_FAR },
       uPaper: styleUniforms.uPaper,

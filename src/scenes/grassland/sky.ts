@@ -45,8 +45,9 @@ const GRASSLAND_SKY: SkyOptions = {
 };
 
 /**
- * GLSL: the sky uniforms plus `vec3 skyColor( vec3 dir )` for a unit direction (no paper grain, no tone mapping).
- * Other shaders (a lake's reflection) include it and share the sky's uniforms.
+ * GLSL: the sky uniforms plus `vec3 skyColor( vec3 dir )` for a unit direction (no paper grain, no tone mapping),
+ * the sum of `skyWash`, `skyGlow` (sun halo or moon disc) and `skyStars`, which other shaders (a lake's
+ * reflection) may also use on their own. They include it and share the sky's uniforms.
  */
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 uHorizon;
@@ -84,7 +85,8 @@ float skyFade( vec3 dir ) {
   return smoothstep( 0.0, 0.25, max( dir.y, 0.0 ) );
 }
 
-vec3 skyColor( vec3 dir ) {
+/** The watercolour wash from horizon to zenith, without the sun or moon and the stars. */
+vec3 skyWash( vec3 dir ) {
   float up = max( dir.y, 0.0 );
   // Everything except the plain horizon colour fades out toward the horizon, so the sky meets the
   // fully fogged terrain with no visible step.
@@ -98,32 +100,41 @@ vec3 skyColor( vec3 dir ) {
   float t = smoothstep( 0.0, 0.65, pow( up, 0.8 ) + ( n1 - 0.5 ) * 0.12 * uWash * fade );
   vec3 col = mix( uHorizon, uZenith, t );
   col *= 1.0 + ( n2 - 0.5 ) * 0.1 * uWash * fade;
+  return col;
+}
 
+/** The sun's halo, or the moon's crisp disc when uDiscRadius > 0. */
+vec3 skyGlow( vec3 dir ) {
+  float fade = skyFade( dir );
   float d = dot( dir, uSunDir );
   if ( uDiscRadius > 0.0 ) {
     // A crisp disc (the moon) with a soft rim a few percent of its radius wide.
     float ang = acos( clamp( d, -1.0, 1.0 ) );
-    col += uSunGlow * ( 1.0 - smoothstep( uDiscRadius * 0.9, uDiscRadius, ang ) ) * fade;
-  } else {
-    float s = max( d, 0.0 );
-    float halo = 0.3 * pow( s, 6.0 ) + 0.9 * pow( s, 300.0 );
-    col += uSunGlow * halo * fade;
+    return uSunGlow * ( 1.0 - smoothstep( uDiscRadius * 0.9, uDiscRadius, ang ) ) * fade;
   }
+  float s = max( d, 0.0 );
+  float halo = 0.3 * pow( s, 6.0 ) + 0.9 * pow( s, 300.0 );
+  return uSunGlow * halo * fade;
+}
 
-  if ( uStars > 0.0 ) {
-    // One candidate star per grid cell of the direction; a hashed fraction of cells is lit, slowly twinkling.
-    // Lit cores reach about 1.2-2.4 linear, above the 0.85 bloom threshold.
-    vec3 p = dir * 140.0;
-    vec3 cell = floor( p );
-    float h = hash3( cell );
-    vec3 jitter = vec3( hash3( cell + 17.1 ), hash3( cell + 31.7 ), hash3( cell + 47.3 ) ) * 0.6 + 0.2;
-    float r = length( fract( p ) - jitter );
-    float core = 1.0 - smoothstep( 0.06, 0.16, r );
-    float lit = step( 1.0 - 0.07 * uStars, h );
-    float twinkle = 0.75 + 0.25 * sin( uTime * ( 0.6 + 1.6 * hash3( cell + 5.3 ) ) + h * 40.0 );
-    col += vec3( 1.0, 0.96, 0.88 ) * ( 2.4 * lit * core * twinkle * fade );
-  }
-  return col;
+/** Twinkling stars (zero when uStars is 0). */
+vec3 skyStars( vec3 dir ) {
+  if ( uStars <= 0.0 ) return vec3( 0.0 );
+  // One candidate star per grid cell of the direction; a hashed fraction of cells is lit, slowly twinkling.
+  // Lit cores reach about 1.2-2.4 linear, above the 0.85 bloom threshold.
+  vec3 p = dir * 140.0;
+  vec3 cell = floor( p );
+  float h = hash3( cell );
+  vec3 jitter = vec3( hash3( cell + 17.1 ), hash3( cell + 31.7 ), hash3( cell + 47.3 ) ) * 0.6 + 0.2;
+  float r = length( fract( p ) - jitter );
+  float core = 1.0 - smoothstep( 0.06, 0.16, r );
+  float lit = step( 1.0 - 0.07 * uStars, h );
+  float twinkle = 0.75 + 0.25 * sin( uTime * ( 0.6 + 1.6 * hash3( cell + 5.3 ) ) + h * 40.0 );
+  return vec3( 1.0, 0.96, 0.88 ) * ( 2.4 * lit * core * twinkle * skyFade( dir ) );
+}
+
+vec3 skyColor( vec3 dir ) {
+  return skyWash( dir ) + skyGlow( dir ) + skyStars( dir );
 }
 `;
 

@@ -164,12 +164,12 @@ test('the lake mirrors the shared sky through reflect() and shares its uniforms 
   const sky = findMesh(scene.scene, 'sky');
   const mat = lake.material as THREE.ShaderMaterial;
   expect(mat.fragmentShader).toContain(SKY_GLSL);
-  expect(mat.fragmentShader).toContain('skyColor( R )');
+  expect(mat.fragmentShader).toContain('skyWash( R ) + skyStars( R )');
   expect(mat.fragmentShader).toMatch(/reflect\( V, N \)/);
   expect(mat.fragmentShader).toContain('rippleSlope(');
   expect(mat.fragmentShader).toContain('#include <tonemapping_fragment>');
   // One declaration of each sky name: the lake's own helpers are named apart.
-  for (const decl of ['uniform float uTime;', 'float hash3(', 'float valueNoise(', 'float fbm(', 'float skyFade(']) {
+  for (const decl of ['uniform float uTime;', 'float hash3(', 'float valueNoise(', 'float fbm(', 'float skyFade(', 'vec3 skyWash(', 'vec3 skyGlow(', 'vec3 skyStars(']) {
     expect(mat.fragmentShader.split(decl).length - 1, decl).toBe(1);
   }
   // Same uniform objects: the sky's clock and moon reach the reflection.
@@ -177,6 +177,37 @@ test('the lake mirrors the shared sky through reflect() and shares its uniforms 
   for (const name of ['uTime', 'uHorizon', 'uZenith', 'uSunDir', 'uStars', 'uDiscRadius']) {
     expect(mat.uniforms[name], name).toBe(skyUniforms[name]);
   }
+  scene.dispose();
+});
+
+test('the moon\'s reflection is a bright, soft glint added after the Fresnel mix', async () => {
+  const scene = new StarlakeScene();
+  await scene.load(makeCtx());
+  const mat = findMesh(scene.scene, 'starlake-lake').material as THREE.ShaderMaterial;
+  const frag = mat.fragmentShader;
+  const u = mat.uniforms;
+  // The crisp sky disc is not part of the Fresnel-mixed reflection; the glint is added to the mixed colour after it.
+  const mixAt = frag.indexOf('vec3 col = mix( uDeep, refl, fresnel );');
+  const glintAt = frag.indexOf('col += uSunGlow * uGlintGain * exp( -moonAng * moonAng ) * skyFade( uSunDir )');
+  expect(mixAt).toBeGreaterThan(0);
+  expect(glintAt).toBeGreaterThan(mixAt);
+  const main = frag.slice(frag.indexOf('void main()'));
+  expect(main).not.toContain('skyColor(');
+  expect(main).not.toContain('skyGlow(');
+
+  // The glint as the shader computes it: gain * moon colour * exp(-(angle / width)^2) * skyFade(moon direction),
+  // on top of a non-negative water colour. Its core and the moon disc's own edge (0.03 rad) clear the bloom
+  // threshold like the sky's moon; it fades smoothly to nothing (no hard edge).
+  const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const sunDir = u.uSunDir.value as THREE.Vector3;
+  const fade = THREE.MathUtils.smoothstep(sunDir.y, 0, 0.25);
+  const glint = (ang: number) =>
+    lum(u.uSunGlow.value as THREE.Color) * (u.uGlintGain.value as number) * Math.exp(-((ang / (u.uGlintWidth.value as number)) ** 2)) * fade;
+  expect(glint(0)).toBeGreaterThan(0.85);
+  expect(glint(0.03)).toBeGreaterThan(0.85);
+  expect(glint(0.15)).toBeLessThan(0.01);
+  // Wider than the disc, so ripples and noise blur it rather than cut it.
+  expect(u.uGlintWidth.value as number).toBeGreaterThan(u.uDiscRadius.value as number);
   scene.dispose();
 });
 
