@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
-import { INTERIOR, PORTAL, RAINGARDEN } from '../../../src/config';
+import { INTERIOR, PLAYER, PORTAL, RAINGARDEN } from '../../../src/config';
 import { PhysicsWorld, initPhysics } from '../../../src/physics/PhysicsWorld';
+import { PlayerController } from '../../../src/player/PlayerController';
 import { buildGreenhousePlants, createGreenhouse } from '../../../src/scenes/raingarden/greenhouse';
 import { createRaingardenLayout } from '../../../src/scenes/raingarden/layout';
 
@@ -99,6 +100,52 @@ test('the greenhouse door cannot be closed on the player', () => {
   expect(gh.doorOpenness).toBe(0);
   gh.dispose();
   physics.dispose();
+});
+
+test('walking into the doorway while the greenhouse door closes never traps the player', () => {
+  // Press "close" from just outside the clearance and keep walking in: the door must not shut its collider onto them.
+  // Starts that reach the doorway just as the swing ends (the reviewer wedged the player from 1.9-2.15 m).
+  for (const start of [-0.1, 0, 0.1, 0.15].map((d) => INTERIOR.doorSwingTime * PLAYER.walkSpeed + d)) {
+    const { physics, gh, door, along, doorwayRay } = rig();
+    const [, fy] = layout.greenhouse.door.position;
+    const { rotY } = layout.greenhouse.door;
+    physics.addBox({ x: along(0).x, y: fy - 0.25, z: along(0).z }, { x: 20, y: 0.25, z: 20 }, rotY);
+    const player = new PlayerController(new THREE.PerspectiveCamera());
+    // yaw faces (-sin, -cos): rotY + PI faces into the greenhouse.
+    player.attach(physics, { position: along(-start), yaw: rotY + Math.PI });
+    const localZ = () => (player.position.x - along(0).x) * Math.sin(rotY) + (player.position.z - along(0).z) * Math.cos(rotY);
+    const still = { forward: 0, right: 0, run: false, jump: false };
+    const walk = { forward: 1, right: 0, run: false, jump: false };
+    let elapsed = 0;
+    const frame = (input: typeof still) => {
+      elapsed += DT;
+      player.update(DT, input, { dx: 0, dy: 0 }, true);
+      gh.setPlayer(player.position);
+      gh.update(DT, elapsed);
+      physics.step(DT);
+    };
+    gh.setPlayer(player.position);
+    door.interact();
+    for (let i = 0; i < Math.round((INTERIOR.doorSwingTime + 0.1) / DT); i++) frame(still);
+    expect(gh.doorOpenness).toBe(1);
+    expect(door.prompt(), `close offered from ${start.toFixed(2)} m`).toBe('关上温室门');
+    door.interact();
+    for (let i = 0; i < Math.round(2 / DT); i++) {
+      frame(walk);
+      const shut = doorwayRay(1.0);
+      if (shut !== null && shut > 1.2 && shut < 1.6) {
+        // The shut box (0.08 m half-depth) is in the doorway: the capsule must be clear of it.
+        expect(Math.abs(localZ()), `inside the active shut box from ${start.toFixed(2)} m at t=${(i * DT).toFixed(2)}`)
+          .toBeGreaterThanOrEqual(0.08 + PLAYER.capsuleRadius - 0.02);
+      }
+    }
+    expect(localZ(), `walked through from ${start.toFixed(2)} m`).toBeGreaterThan(1.5);
+    // The door swung back open for them.
+    expect(gh.doorOpenness).toBe(1);
+    player.detach();
+    gh.dispose();
+    physics.dispose();
+  }
 });
 
 test('the greenhouse is glass on a dark frame, with planting benches inside', () => {

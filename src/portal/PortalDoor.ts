@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type RAPIER from '@dimforge/rapier3d-compat';
 import { PORTAL } from '../config';
 import type { Interactable } from '../interact/Interactable';
 import { Toggle } from '../interact/behaviours';
+import { DoorShut, inDoorClearance } from '../interact/doorShut';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { disposeObject3D } from '../render/dispose';
 import { PieceCollector } from '../render/meshUtil';
@@ -23,7 +23,6 @@ export interface PortalDoorOptions {
 }
 
 const MAX_SWING_RAD = THREE.MathUtils.degToRad(95);
-const SHUT_OFFSCREEN_Y = -1000;
 
 function darken(hex: number, factor = 0.52): number {
   return new THREE.Color(hex).multiplyScalar(factor).getHex();
@@ -38,13 +37,10 @@ export class PortalDoor implements Portal {
 
   private readonly opts: PortalDoorOptions;
   private readonly leafPivot: THREE.Group;
-  private readonly shutBody: RAPIER.RigidBody;
-  private readonly closedPos: { x: number; y: number; z: number };
-  private readonly openPos: { x: number; y: number; z: number };
+  private readonly shut: DoorShut;
 
   private toggle = new Toggle(PORTAL.openTime, false);
   private mirrored: number | null = null;
-  private shutColliderActive = true;
   private readonly lastPlayer = new THREE.Vector3();
   private hasPlayer = false;
   private disposed = false;
@@ -101,17 +97,10 @@ export class PortalDoor implements Portal {
     this.anchor.add(this.surface);
 
     // 4. Kinematic shut collider (blocks doorway when fully closed; parked at y = -1000 otherwise)
-    const rotQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), opts.anchor.rotY);
-    const q = { x: rotQ.x, y: rotQ.y, z: rotQ.z, w: rotQ.w };
-    const closedLocal = new THREE.Vector3(0, H / 2, -D * 0.5).applyQuaternion(rotQ);
-    this.closedPos = {
-      x: opts.anchor.position[0] + closedLocal.x,
-      y: opts.anchor.position[1] + closedLocal.y,
-      z: opts.anchor.position[2] + closedLocal.z,
-    };
-    this.openPos = { x: this.closedPos.x, y: SHUT_OFFSCREEN_Y, z: this.closedPos.z };
-    this.shutBody = opts.physics.addKinematicBody(this.closedPos, q);
-    opts.physics.addBoxTo(this.shutBody, { x: 0, y: 0, z: 0 }, { x: W / 2, y: H / 2, z: 0.08 });
+    const closedLocal = new THREE.Vector3(0, H / 2, -D * 0.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), opts.anchor.rotY);
+    const [ax, ay, az] = opts.anchor.position;
+    this.shut = new DoorShut(opts.physics, { x: ax + closedLocal.x, y: ay + closedLocal.y, z: az + closedLocal.z },
+      opts.anchor.rotY, { x: W / 2, y: H / 2, z: 0.08 });
 
     // 5. Interactable (aim at the door leaf)
     this.interactable = {
@@ -144,6 +133,8 @@ export class PortalDoor implements Portal {
     this.hasPlayer = true;
     if (this.mirrored === null) {
       this.toggle.update(dt);
+      // Closing on the player: swing back open (a mirrored door follows its twin, and sync keeps its box parked).
+      this.shut.bounce(this.toggle, this.tooCloseToClose());
     }
     this.applyVisualAndCollider();
   }
@@ -151,9 +142,7 @@ export class PortalDoor implements Portal {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (!this.opts.physics.disposed) {
-      this.opts.physics.removeBody(this.shutBody);
-    }
+    this.shut.dispose();
     disposeObject3D(this.group);
   }
 
@@ -162,11 +151,7 @@ export class PortalDoor implements Portal {
   }
 
   private tooCloseToClose(): boolean {
-    if (!this.hasPlayer) return false;
-    const dx = this.lastPlayer.x - this.anchor.position.x;
-    const dz = this.lastPlayer.z - this.anchor.position.z;
-    const dy = this.lastPlayer.y - this.anchor.position.y;
-    return Math.hypot(dx, dz) < PORTAL.closeClearance && dy >= -0.5 && dy <= PORTAL.doorHeight;
+    return inDoorClearance(this.hasPlayer ? this.lastPlayer : null, this.anchor.position, PORTAL.doorHeight);
   }
 
   private getPrompt(): string | null {
@@ -210,12 +195,6 @@ export class PortalDoor implements Portal {
   private applyVisualAndCollider(): void {
     const o = this.openness;
     this.leafPivot.rotation.y = -o * MAX_SWING_RAD;
-    const shouldBlock = o <= 0;
-    if (shouldBlock !== this.shutColliderActive && !this.disposed && !this.opts.physics.disposed) {
-      this.shutColliderActive = shouldBlock;
-      const pos = shouldBlock ? this.closedPos : this.openPos;
-      this.shutBody.setTranslation(pos, true);
-      this.shutBody.setNextKinematicTranslation(pos);
-    }
+    if (!this.disposed) this.shut.sync(o <= 0, this.tooCloseToClose());
   }
 }

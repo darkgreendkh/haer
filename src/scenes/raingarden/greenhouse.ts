@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type RAPIER from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { INTERIOR, PORTAL } from '../../config';
+import { INTERIOR } from '../../config';
 import type { Interactable } from '../../interact/Interactable';
 import { Toggle } from '../../interact/behaviours';
+import { DoorShut, inDoorClearance } from '../../interact/doorShut';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector } from '../../render/meshUtil';
@@ -42,7 +42,6 @@ const PLINTH_T = 0.24;
 const DOOR_W = 1.2;
 const DOOR_H = 2.3;
 const DOOR_SWING = THREE.MathUtils.degToRad(100);
-const SHUT_OFFSCREEN_Y = -1000;
 const POST = 0.08;
 
 export interface Greenhouse extends RoomBuild {
@@ -72,8 +71,9 @@ function triangle(a: [number, number, number], b: [number, number, number], c: [
 /**
  * The glass greenhouse in the north of the garden: a brick plinth, dark iron frame and glazing bars, tinted glass
  * (one transparent mesh, casting no shadow), a gable roof and a hinged glass door (Toggle(INTERIOR.doorSwingTime),
- * swinging inward) whose shut collider is a kinematic body in the doorway only while fully shut (parked at y = -1000 otherwise, as PortalDoor does). The door cannot be closed
- * while the player stands within PORTAL.closeClearance of the threshold. Walls and roof have colliders. The benches
+ * swinging inward) whose shut collider (DoorShut, as PortalDoor's) is in the doorway only while fully shut. The door cannot be
+ * closed while the player stands within PORTAL.closeClearance of the threshold, and swings back open if they step into
+ * that clearance while it closes. Walls and roof have colliders. The benches
  * and plants inside are buildGreenhousePlants (built in their own load stage).
  */
 export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld): Greenhouse {
@@ -243,33 +243,19 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
   group.add(hinge);
 
   // Kinematic shut collider: in the doorway only while fully shut.
-  const rotQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), door.rotY);
-  const closedLocal = new THREE.Vector3(0, DOOR_H / 2, 0).applyQuaternion(rotQ);
-  const closedPos = { x: dx + closedLocal.x, y: fy + closedLocal.y, z: dz + closedLocal.z };
-  const parkedPos = { x: closedPos.x, y: SHUT_OFFSCREEN_Y, z: closedPos.z };
-  const shutBody: RAPIER.RigidBody = physics.addKinematicBody(closedPos, { x: rotQ.x, y: rotQ.y, z: rotQ.z, w: rotQ.w });
-  physics.addBoxTo(shutBody, { x: 0, y: 0, z: 0 }, { x: DOOR_W / 2, y: DOOR_H / 2, z: 0.08 });
-  let shutActive = true;
+  const closedLocal = new THREE.Vector3(0, DOOR_H / 2, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), door.rotY);
+  const shut = new DoorShut(physics, { x: dx + closedLocal.x, y: fy + closedLocal.y, z: dz + closedLocal.z }, door.rotY,
+    { x: DOOR_W / 2, y: DOOR_H / 2, z: 0.08 });
 
   const toggle = new Toggle(INTERIOR.doorSwingTime, false);
   const player = new THREE.Vector3();
   let hasPlayer = false;
   let disposed = false;
-  const tooCloseToClose = (): boolean => {
-    if (!hasPlayer) return false;
-    const ddy = player.y - fy;
-    return Math.hypot(player.x - dx, player.z - dz) < PORTAL.closeClearance && ddy >= -0.5 && ddy <= DOOR_H;
-  };
+  const threshold = { x: dx, y: fy, z: dz };
+  const tooCloseToClose = (): boolean => inDoorClearance(hasPlayer ? player : null, threshold, DOOR_H);
   const apply = (): void => {
-    const o = toggle.t;
-    hinge.rotation.y = -o * DOOR_SWING;
-    const block = o <= 0;
-    if (block !== shutActive && !disposed && !physics.disposed) {
-      shutActive = block;
-      const p = block ? closedPos : parkedPos;
-      shutBody.setTranslation(p, true);
-      shutBody.setNextKinematicTranslation(p);
-    }
+    hinge.rotation.y = -toggle.t * DOOR_SWING;
+    if (!disposed) shut.sync(toggle.t <= 0, tooCloseToClose());
   };
   const doorItem: Interactable = {
     object: hinge,
@@ -295,12 +281,13 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
     },
     update(dt: number) {
       toggle.update(dt);
+      shut.bounce(toggle, tooCloseToClose());
       apply();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (!physics.disposed) physics.removeBody(shutBody);
+      shut.dispose();
       disposeObject3D(group);
     },
   };

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
-import { PORTAL } from '../../src/config';
+import { PLAYER, PORTAL } from '../../src/config';
 import { PhysicsWorld, initPhysics } from '../../src/physics/PhysicsWorld';
+import { PlayerController } from '../../src/player/PlayerController';
 import { PortalDoor } from '../../src/portal/PortalDoor';
 
 beforeAll(async () => {
@@ -110,6 +111,50 @@ test('the door cannot be closed while the player stands in the doorway', () => {
 
   door.dispose();
   physics.dispose();
+});
+
+test('walking into the doorway while the door closes never traps the player', () => {
+  // Press "close" from just outside the clearance and keep walking in: the door must not shut its collider onto them.
+  const DT = 1 / 60;
+  // The shut box spans local z in [-D/2 - 0.08, -D/2 + 0.08]; a capsule overlaps it within its radius of either face.
+  const boxNear = -PORTAL.wallDepth / 2 - 0.08 - PLAYER.capsuleRadius + 0.02;
+  const boxFar = -PORTAL.wallDepth / 2 + 0.08 + PLAYER.capsuleRadius - 0.02;
+  // Starts that reach the doorway just as the swing ends (openTime at walking pace).
+  for (const start of [-0.2, 0, 0.2, 0.4].map((d) => PORTAL.openTime * PLAYER.walkSpeed + d)) {
+    const physics = new PhysicsWorld();
+    physics.addBox({ x: 0, y: -0.25, z: 0 }, { x: 10, y: 0.25, z: 10 });
+    const door = makeDoor(physics);
+    const player = new PlayerController(new THREE.PerspectiveCamera());
+    // yaw = PI faces +Z, from the scene side towards the threshold.
+    player.attach(physics, { position: new THREE.Vector3(0, 0, -start), yaw: Math.PI });
+    const still = { forward: 0, right: 0, run: false, jump: false };
+    const walk = { forward: 1, right: 0, run: false, jump: false };
+    const frame = (input: typeof still) => {
+      player.update(DT, input, { dx: 0, dy: 0 }, true);
+      door.update(DT, player.position);
+      physics.step(DT);
+    };
+    door.update(DT, player.position);
+    door.interactable.interact();
+    for (let i = 0; i < Math.round((PORTAL.openTime + 0.1) / DT); i++) frame(still);
+    expect(door.openness).toBe(1);
+    expect(door.interactable.prompt(), `close offered from ${start.toFixed(2)} m`).toBe('关上门');
+    door.interactable.interact();
+    for (let i = 0; i < Math.round(2 / DT) && player.position.z < 0.6; i++) {
+      frame(walk);
+      const blocked = physics.castRay({ x: 0, y: 1.2, z: -1.2 }, { x: 0, y: 0, z: 1 }, 1.5) !== null;
+      if (blocked) {
+        const z = player.position.z;
+        expect(z <= boxNear || z >= boxFar, `inside the active shut box from ${start.toFixed(2)} m at z=${z.toFixed(2)}`).toBe(true);
+      }
+    }
+    expect(player.position.z, `walked through from ${start.toFixed(2)} m`).toBeGreaterThanOrEqual(0.6);
+    // The door swung back open for them.
+    expect(door.isOpen).toBe(true);
+    player.detach();
+    door.dispose();
+    physics.dispose();
+  }
 });
 
 test('mirror snaps the door without starting a transition', () => {
