@@ -127,3 +127,10 @@ export const STARLAKE = {
   ripples: 16, moonIntensity: 0.9, hemiIntensity: 0.35,
   maxDrawCalls: 220, maxTriangles: 600_000,
 };
+
+/** Rain garden world tuning and render budget. */
+export const RAINGARDEN = {
+  seed: 512, playableHalf: 50, maxWalkSlopeDeg: 20,
+  rainDrops: 5000, rainBox: 30, rainSpeed: 9, puddles: 12, ripples: 16, splashInterval: 0.35,
+  maxDrawCalls: 220, maxTriangles: 600_000,
+};

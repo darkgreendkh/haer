@@ -10,6 +10,7 @@ import { mapSpawn, portalMatrix } from '../../src/portal/portalMath';
 import { InteriorScene } from '../../src/scenes/interior/InteriorScene';
 import { magicDoorState } from '../../src/scenes/interior/magicDoorState';
 import { SeasideScene } from '../../src/scenes/seaside/SeasideScene';
+import { RaingardenScene } from '../../src/scenes/raingarden/RaingardenScene';
 import { StarlakeScene } from '../../src/scenes/starlake/StarlakeScene';
 import { makeCtx } from '../helpers/worldChecks';
 
@@ -17,6 +18,7 @@ import { makeCtx } from '../helpers/worldChecks';
 const WORLDS = [
   { dial: 0, id: 'seaside', make: (): GameScene => new SeasideScene() },
   { dial: 1, id: 'starlake', make: (): GameScene => new StarlakeScene() },
+  { dial: 2, id: 'raingarden', make: (): GameScene => new RaingardenScene() },
 ];
 
 beforeAll(async () => {

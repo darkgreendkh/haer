@@ -94,9 +94,18 @@ export interface Flowers {
   dispose(): void;
 }
 
+/** Optional patch shape: radius (default PATCH_RADIUS) and flowers per patch (default FLOWERS.perPatchMin..Max). */
+export interface FlowerPatchOptions {
+  radius?: number;
+  perPatch?: [min: number, max: number];
+}
+
 /** Flower patches around the given centres: one InstancedMesh for stems and one for heads, shared by all patches. */
-export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z: number }>, seed: number): Flowers {
+export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z: number }>, seed: number,
+  opts: FlowerPatchOptions = {}): Flowers {
   const rand = mulberry32(seed);
+  const patchRadius = opts.radius ?? PATCH_RADIUS;
+  const [perMin, perMax] = opts.perPatch ?? [FLOWERS.perPatchMin, FLOWERS.perPatchMax];
   const uniforms = {
     uTime: { value: 0 },
     uWindDir: { value: WIND_DIR },
@@ -109,7 +118,7 @@ export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z:
   const stemMat = createFlowerMaterial(STEM_COLOR, uniforms);
   const headMat = createFlowerMaterial(0xffffff, uniforms, true);
 
-  const max = centers.length * FLOWERS.perPatchMax;
+  const max = centers.length * perMax;
   const stems = new THREE.InstancedMesh(stemGeo, stemMat, max);
   const heads = new THREE.InstancedMesh(headGeo, headMat, max);
   heads.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
@@ -121,11 +130,11 @@ export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z:
   const color = new THREE.Color();
   let n = 0;
   for (const c of centers) {
-    const count = FLOWERS.perPatchMin + Math.floor(rand() * (FLOWERS.perPatchMax - FLOWERS.perPatchMin + 1));
+    const count = perMin + Math.floor(rand() * (perMax - perMin + 1));
     // Each patch is mostly one colour with a few strays.
     const main = Math.floor(rand() * PETAL_COLORS.length);
     for (let k = 0; k < count; k++) {
-      const r = PATCH_RADIUS * Math.sqrt(rand());
+      const r = patchRadius * Math.sqrt(rand());
       const a = rand() * Math.PI * 2;
       const x = c.x + Math.cos(a) * r;
       const z = c.z + Math.sin(a) * r;

@@ -6,6 +6,7 @@ import { InteriorScene } from './interior/InteriorScene';
 const WORLDS: Record<string, () => Promise<GameScene>> = {
   seaside: async () => new (await import('./seaside/SeasideScene')).SeasideScene(),
   starlake: async () => new (await import('./starlake/StarlakeScene')).StarlakeScene(),
+  raingarden: async () => new (await import('./raingarden/RaingardenScene')).RaingardenScene(),
 };
 
 /** Registers every scene: the grassland and the castle interior up front, the worlds lazily. */
