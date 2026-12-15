@@ -431,7 +431,9 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
     // Through the arch and on 7 m: looking back south (yaw 0, as __goPlace leaves the player) the whole arch frames
     // the shed.
     arbour: [spawn, pt(0, ARBOUR_Z - 4), pt(0, ARBOUR_Z + 7)],
-    birdhouse: [spawn, south, ...arc(-Math.PI / 2, -Math.PI), pt(-20, 0), pt(-40, 0)],
+    // East along the path, then south across the lawn to stop 3.5 m short of the tree (34, -14) that carries the
+    // birdhouse: the last leg heads -Z, as does yaw 0 (where __goPlace leaves the player), so it is straight ahead.
+    birdhouse: [spawn, south, ...arc(-Math.PI / 2, 0), pt(20, 0), pt(34, 0), pt(34, -10.5)],
     greenhouse: [
       spawn, south, ...arc(-Math.PI / 2, Math.PI / 2), pt(0, RING_R + 4), pt(0, GH.z0 - 1.2),
       pt(0, (GH.z0 + GH.z1) / 2),

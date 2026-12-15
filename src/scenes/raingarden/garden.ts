@@ -455,6 +455,10 @@ export function buildShrubs(layout: RaingardenLayout): THREE.Group {
   return group;
 }
 
+/** Rose arch: height of its legs, and the rise of its curved top as a fraction of its half span. */
+export const ARCH_LEG = 2.2;
+export const ARCH_RISE = 0.55;
+
 /** The rose arch over the south path: two pairs of posts, a curved top, climbing roses (no outline on the roses). */
 export function buildRoseArch(layout: RaingardenLayout): THREE.Group {
   const rng = mulberry32(RAINGARDEN.seed + 31);
@@ -465,8 +469,8 @@ export function buildRoseArch(layout: RaingardenLayout): THREE.Group {
   const [ax, az] = layout.arbour.center;
   const half = layout.arbour.span / 2;
   const depth = layout.arbour.depth;
-  const legH = 2.2;
-  const rise = half * 0.55;
+  const legH = ARCH_LEG;
+  const rise = half * ARCH_RISE;
   for (const dz of [-depth / 2, depth / 2]) {
     for (const sx of [-1, 1]) c.box(0.12, legH, 0.12, PALETTE.arch, ax + sx * half, legH / 2, az + dz);
     const segs = 9;

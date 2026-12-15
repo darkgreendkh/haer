@@ -11,6 +11,7 @@ import type { Box } from '../interior/layout';
 import type { RoomBuild } from '../RoomBuild';
 import { ParticleBurst } from '../world/burst';
 import type { RippleRings } from '../world/ripples';
+import { ARCH_LEG, ARCH_RISE } from './garden';
 import type { RaingardenLayout } from './layout';
 
 const COLORS = {
@@ -98,10 +99,6 @@ const BIRD_BACK = 1.3;
 const BIRD_TIME = 1.6;
 const BIRD_LOOK = 0.55;
 
-/** Rose arch geometry (garden.ts buildRoseArch): leg height and the arch's rise as a fraction of its half span. */
-const ARCH_LEG = 2.2;
-const ARCH_RISE = 0.55;
-
 const ICO = new THREE.IcosahedronGeometry(1, 0);
 const ico = (r: number): THREE.BufferGeometry => ICO.clone().scale(r, r, r);
 
@@ -155,7 +152,7 @@ function glassMesh(geo: THREE.BufferGeometry, name: string): THREE.Mesh {
  * The rain garden's interactables (with the greenhouse door, eight in all): the greenhouse roof vent, a flowering
  * branch on a shrub by the south path and a rose spray on the arch (each shakes off 40 drops and a few petals into
  * one shared ParticleBurst), a lily pad on the pond that tips its water off into a ripple, a birdhouse on the tree
- * nearest the west walk, a pinwheel in a bed and a switch by the shed door for five lamps along the south path
+ * at the end of the 'birdhouse' walk, a pinwheel in a bed and a switch by the shed door for five lamps along the south path
  * (material colour only, no lights). The lamp posts have colliders; the moving pieces do not. The clutter that
  * does nothing is buildRaingardenClutter.
  */
@@ -458,7 +455,7 @@ function buildLilyPad(layout: RaingardenLayout, ripples: RippleRings): Part {
 }
 
 // ==========================================================================
-// Birdhouse on the tree nearest the end of the west walk: knocked, a little bird looks out and back in
+// Birdhouse on the tree at the end of the 'birdhouse' walk, facing it: knocked, a little bird looks out and back in
 // ==========================================================================
 function buildBirdhouse(layout: RaingardenLayout): Part {
   const walk = layout.paths.birdhouse;

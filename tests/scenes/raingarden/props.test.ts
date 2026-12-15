@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
-import { INTERIOR, RAINGARDEN } from '../../../src/config';
+import { INTERIOR, PLAYER, RAINGARDEN } from '../../../src/config';
 import { initPhysics } from '../../../src/physics/PhysicsWorld';
 import { RaingardenScene } from '../../../src/scenes/raingarden/RaingardenScene';
+import { ARCH_LEG, ARCH_RISE } from '../../../src/scenes/raingarden/garden';
 import { createRaingardenLayout } from '../../../src/scenes/raingarden/layout';
 import { createRaingardenProps } from '../../../src/scenes/raingarden/props';
 import type { RoomBuild } from '../../../src/scenes/RoomBuild';
 import { RippleRings } from '../../../src/scenes/world/ripples';
-import { expectReachable, lightSnapshot, makeCtx, sceneBudget, type Zone } from '../../helpers/worldChecks';
+import { expectReachable, isReachable, lightSnapshot, makeCtx, sceneBudget, type Zone } from '../../helpers/worldChecks';
 
 beforeAll(async () => {
   await initPhysics();
@@ -130,14 +131,84 @@ test('the garden has between 5 and 10 interactables (the return door not counted
   const [rx, , rz] = layout.returnDoor.position;
   expect(Math.hypot(sw.x - rx, sw.z - rz)).toBeLessThan(2);
 
-  const [onShrub, onArch] = [...items(props, '摇一摇花枝')]
-    .map((it) => centreOf(it.object))
-    .sort((a, b) => Math.abs(a.z - layout.arbour.center[1]) - Math.abs(b.z - layout.arbour.center[1]))
+  const [shrubBranch, archSpray] = [...items(props, '摇一摇花枝')]
+    .sort((a, b) => Math.abs(centreOf(a.object).z - layout.arbour.center[1]) - Math.abs(centreOf(b.object).z - layout.arbour.center[1]))
     .reverse();
+  const onShrub = centreOf(shrubBranch.object);
+  const onArch = centreOf(archSpray.object);
   expect(layout.shrubs.some((s) => Math.hypot(onShrub.x - s.x, onShrub.z - s.z) < s.radius + 1.5)).toBe(true);
   expect(layout.gravelDistance(onShrub.x, onShrub.z)).toBeLessThan(4);
   expect(Math.abs(onArch.x - layout.arbour.center[0])).toBeLessThan(layout.arbour.span / 2 + 0.3);
   expect(Math.abs(onArch.z - layout.arbour.center[1])).toBeLessThan(1);
+
+  // The spray hangs from the arch's curved top rail (the same dimensions garden.ts builds it with), above head height.
+  const hook = archSpray.object.getWorldPosition(new THREE.Vector3());
+  const half = layout.arbour.span / 2;
+  const u = (hook.x - layout.arbour.center[0]) / half;
+  expect(Math.abs(u)).toBeLessThan(1);
+  const rail = ARCH_LEG + Math.sqrt(1 - u * u) * half * ARCH_RISE;
+  expect(Math.abs(hook.y - rail), 'hung from the rail').toBeLessThan(0.08);
+  const sprayBox = new THREE.Box3().setFromObject(archSpray.object);
+  expect(sprayBox.max.y).toBeLessThan(rail + 0.1);
+  expect(sprayBox.min.y, 'clear of the head').toBeGreaterThan(PLAYER.eyeHeight + 0.4);
+  // Its water starts in the spray, under the rail.
+  archSpray.interact();
+  const shed = drops(props).live;
+  expect(shed.length).toBeGreaterThanOrEqual(40);
+  expect(meanY(shed)).toBeLessThan(rail);
+  expect(meanY(shed)).toBeGreaterThan(sprayBox.min.y - 0.2);
+  props.dispose();
+});
+
+test('the birdhouse walk ends a few metres in front of the birdhouse', () => {
+  const { props } = makeRig();
+  const house = item(props, '敲敲鸟屋').object;
+  const c = centreOf(house);
+  const walk = layout.paths.birdhouse;
+  const [ex, ey, ez] = walk[walk.length - 1];
+  const [px, , pz] = walk[walk.length - 2];
+  expect(Math.hypot(c.x - ex, c.y - (ey + PLAYER.eyeHeight), c.z - ez)).toBeLessThanOrEqual(4);
+  const to = new THREE.Vector2(c.x - ex, c.z - ez).normalize();
+  const heading = new THREE.Vector2(ex - px, ez - pz).normalize();
+  expect(heading.dot(to), 'the last leg heads for it').toBeGreaterThan(Math.cos(Math.PI / 4));
+  // __goPlace leaves the player at yaw 0, facing -Z: straight at it.
+  expect(new THREE.Vector2(0, -1).dot(to), 'ahead at yaw 0').toBeGreaterThan(Math.cos(Math.PI / 4));
+  // The hole (local +Z) faces the walk's end.
+  const front = new THREE.Vector3(0, 0, 1).applyQuaternion(house.getWorldQuaternion(new THREE.Quaternion()));
+  expect(new THREE.Vector2(front.x, front.z).normalize().dot(to)).toBeLessThan(-0.9);
+  props.dispose();
+});
+
+test('the roof vent pushes both panels up and out, and closes them again', () => {
+  const { props, run } = makeRig();
+  const vent = item(props, '推开天窗');
+  const panels = meshesNamed(vent.object, 'raingarden-roof-vent-frame');
+  expect(panels).toHaveLength(2);
+  const { interior } = layout.greenhouse;
+  const ridgeZ = (interior.min.z + interior.max.z) / 2;
+  /** The panel's free (down-slope) edge: the far end of its frame along its local +Z. */
+  const edge = (p: THREE.Mesh) => {
+    p.geometry.computeBoundingBox();
+    const b = p.geometry.boundingBox!;
+    return p.localToWorld(new THREE.Vector3(0, (b.min.y + b.max.y) / 2, b.max.z));
+  };
+  const shut = panels.map(edge);
+  const sides = shut.map((e) => Math.sign(e.z - ridgeZ));
+  expect([...sides].sort()).toEqual([-1, 1]);
+
+  vent.interact();
+  run(1);
+  expect(vent.prompt()).toBe('关上天窗');
+  panels.forEach((p, i) => {
+    const e = edge(p);
+    expect(e.y, `panel ${i} lifted`).toBeGreaterThan(shut[i].y + 0.3);
+    expect(Math.sign(e.z - ridgeZ), `panel ${i} still on its own slope`).toBe(sides[i]);
+  });
+
+  vent.interact();
+  run(1);
+  expect(vent.prompt()).toBe('推开天窗');
+  panels.forEach((p, i) => expect(edge(p).distanceTo(shut[i]), `panel ${i} shut`).toBeLessThan(1e-3));
   props.dispose();
 });
 
@@ -345,9 +416,17 @@ test('every interactable is reachable: some standing point within reach sees it 
   ];
   expectReachable(scene, zones, layout.heightAt);
 
-  // The vent is reached from inside the greenhouse only.
+  // The vent is reached from inside the greenhouse only: from nowhere round the outside of the glass.
   const vent = scene.interactables.find((it) => it.prompt() === '推开天窗')!;
   expect(vent.reach).toBe(3.5);
+  const g = { x0: interior.min.x - 0.1, x1: interior.max.x + 0.1, z0: layout.greenhouse.door.position[2], z1: interior.max.z + 0.1 };
+  const outside: Zone[] = [
+    { x0: g.x0 - 3, x1: g.x1 + 3, z0: g.z0 - 4, z1: g.z0 - 0.3, step: 0.3 },     // in front
+    { x0: g.x0 - 3, x1: g.x0 - 0.3, z0: g.z0 - 0.3, z1: g.z1 + 3, step: 0.3 },   // west side
+    { x0: g.x1 + 0.3, x1: g.x1 + 3, z0: g.z0 - 0.3, z1: g.z1 + 3, step: 0.3 },   // east side
+    { x0: g.x0 - 0.3, x1: g.x1 + 0.3, z0: g.z1 + 0.3, z1: g.z1 + 3, step: 0.3 }, // behind
+  ];
+  expect(isReachable(scene, vent, outside, layout.heightAt), 'the vent is out of reach from outside').toBe(false);
   scene.dispose();
 });
 

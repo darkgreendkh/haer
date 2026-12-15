@@ -110,66 +110,65 @@ export function expectDisposesEverything(scene: GameScene): void {
 export interface Zone { x0: number; x1: number; z0: number; z1: number; step: number }
 
 /**
- * Every interactable with a prompt can be picked from some standing point in `zones` (on ground matching
- * `heightAt`), within reach and unoccluded; `only` limits the check to some of them. Call after load.
+ * Whether `item` can be picked from some standing point in `zones` (on ground matching `heightAt`), within its
+ * reach and unoccluded, aiming at its bounding-box centre and each visible mesh's centre. Call after load.
  */
-export function expectReachable(scene: GameScene, zones: Zone[], heightAt: HeightFn,
-  only?: (item: Interactable) => boolean): void {
+export function isReachable(scene: GameScene, item: Interactable, zones: Zone[], heightAt: HeightFn): boolean {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.scene.updateMatrixWorld(true);
   const sys = new InteractionSystem({ setPrompt: () => {} });
   const interactables = scene.interactables ?? [];
-
-  for (const item of interactables) {
-    if (item.prompt() === null || (only && !only(item))) continue;
-    const aimPoints: THREE.Vector3[] = [];
-    const box = new THREE.Box3().setFromObject(item.object);
-    if (!box.isEmpty()) aimPoints.push(box.getCenter(new THREE.Vector3()));
-    item.object.traverse((o) => {
-      const im = o as THREE.InstancedMesh;
-      if (im.isInstancedMesh) {
-        const m4 = new THREE.Matrix4();
-        const p = new THREE.Vector3();
-        for (let i = 0; i < im.count; i++) {
-          im.getMatrixAt(i, m4);
-          p.setFromMatrixPosition(m4).applyMatrix4(im.matrixWorld);
-          aimPoints.push(p.clone());
-        }
-        return;
+  const aimPoints: THREE.Vector3[] = [];
+  const box = new THREE.Box3().setFromObject(item.object);
+  if (!box.isEmpty()) aimPoints.push(box.getCenter(new THREE.Vector3()));
+  item.object.traverse((o) => {
+    const im = o as THREE.InstancedMesh;
+    if (im.isInstancedMesh) {
+      const m4 = new THREE.Matrix4();
+      const p = new THREE.Vector3();
+      for (let i = 0; i < im.count; i++) {
+        im.getMatrixAt(i, m4);
+        p.setFromMatrixPosition(m4).applyMatrix4(im.matrixWorld);
+        aimPoints.push(p.clone());
       }
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || m.name === 'outline' || !m.visible) return;
-      const mb = new THREE.Box3().setFromObject(m);
-      if (!mb.isEmpty()) aimPoints.push(mb.getCenter(new THREE.Vector3()));
-    });
+      return;
+    }
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.name === 'outline' || !m.visible) return;
+    const mb = new THREE.Box3().setFromObject(m);
+    if (!mb.isEmpty()) aimPoints.push(mb.getCenter(new THREE.Vector3()));
+  });
 
-    const reach = item.reach ?? INTERACT.reach;
-    let picked = false;
-
-    for (const z of zones) {
-      for (let x = z.x0; x <= z.x1 && !picked; x += z.step) {
-        for (let gz = z.z0; gz <= z.z1 && !picked; gz += z.step) {
-          const ground = scene.physics.castRayDown(x, gz, heightAt(x, gz) + 2.0);
-          if (ground === null || Math.abs(ground - heightAt(x, gz)) > 0.35) continue;
-          const eyeY = ground + PLAYER.eyeHeight;
-
-          for (const target of aimPoints) {
-            const dist = Math.hypot(x - target.x, eyeY - target.y, gz - target.z);
-            if (dist < 0.35 || dist > reach - 0.05) continue;
-            camera.position.set(x, eyeY, gz);
-            camera.lookAt(target);
-            camera.updateMatrixWorld(true);
-            const hit = sys.update(camera, scene.physics, interactables, false, true);
-            if (hit === item) {
-              picked = true;
-              break;
-            }
-          }
+  const reach = item.reach ?? INTERACT.reach;
+  for (const z of zones) {
+    for (let x = z.x0; x <= z.x1; x += z.step) {
+      for (let gz = z.z0; gz <= z.z1; gz += z.step) {
+        const ground = scene.physics.castRayDown(x, gz, heightAt(x, gz) + 2.0);
+        if (ground === null || Math.abs(ground - heightAt(x, gz)) > 0.35) continue;
+        const eyeY = ground + PLAYER.eyeHeight;
+        for (const target of aimPoints) {
+          const dist = Math.hypot(x - target.x, eyeY - target.y, gz - target.z);
+          if (dist < 0.35 || dist > reach - 0.05) continue;
+          camera.position.set(x, eyeY, gz);
+          camera.lookAt(target);
+          camera.updateMatrixWorld(true);
+          if (sys.update(camera, scene.physics, interactables, false, true) === item) return true;
         }
       }
     }
+  }
+  return false;
+}
 
-    expect(picked, `item "${item.prompt()}" (${item.object.name}) was not reachable`).toBe(true);
+/**
+ * Every interactable with a prompt can be picked from some standing point in `zones` (see isReachable); `only`
+ * limits the check to some of them. Call after load.
+ */
+export function expectReachable(scene: GameScene, zones: Zone[], heightAt: HeightFn,
+  only?: (item: Interactable) => boolean): void {
+  for (const item of scene.interactables ?? []) {
+    if (item.prompt() === null || (only && !only(item))) continue;
+    expect(isReachable(scene, item, zones, heightAt), `item "${item.prompt()}" (${item.object.name}) was not reachable`).toBe(true);
   }
 }
 
