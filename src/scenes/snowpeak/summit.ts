@@ -15,15 +15,17 @@ export const TERRAIN_SIZE = 220;
 export const TERRAIN_SAMPLES = 98;
 
 /**
- * Cool alpine snow albedo: under the 4.2 warm plateau sun + 0.8 cool hemisphere fill (total irradiance / pi ~ 1.43),
- * lit snow lands around 0.75 linear luminance, safely below the 0.85 bloom threshold.
+ * Snow albedo: a near-neutral, very slightly warm white (linear luminance 0.44). Under the 4.2 warm sun in the toon
+ * ramp's top band plus the 0.8 hemisphere fill (irradiance / pi about 1.43) sun-facing snow lands at about 0.62 linear
+ * luminance, under the 0.85 bloom threshold; flanks turned from the low sun fall into the ramp's middle band, where the
+ * painted material's blue-lavender shadow tint and the blue sky fill make them clearly cool.
  */
-export const SNOW_COLOR = 0xbac1cb;
+export const SNOW_COLOR = 0xb3b0ab;
 
 const PALETTE = {
   snow: SNOW_COLOR,
-  snowDrift: 0xb1bac7,
-  snowTrail: 0xa9b3c2,
+  snowDrift: 0xafb1b6,
+  snowTrail: 0xa7a6a6,
   rockLight: 0x737b89,
   rockDark: 0x5c6472,
   stoneWall: 0x7a7977,
@@ -32,8 +34,8 @@ const PALETTE = {
   timberDark: 0x4e3524,
   deck: 0x7c5b3f,
   deckSeam: 0x4b3423,
-  peakRock: 0x67758b,
-  peakSnow: 0xb7c0cc,
+  peakRock: 0x4b5364,
+  peakSnow: 0xc2c3c6,
 };
 
 /** Warm lamplight behind the mountain hut windows: softly above the 0.85 bloom threshold. */
@@ -47,6 +49,8 @@ export function buildSnowpeakTerrain(layout: SnowpeakLayout): THREE.Mesh {
   const rockLight = new THREE.Color(PALETTE.rockLight);
   const rockDark = new THREE.Color(PALETTE.rockDark);
   const col = new THREE.Color();
+  const trailTop = layout.hut.deck.min.z - 0.1;
+  const trailBottom = layout.summit[2] + 0.5;
 
   return buildHeightMesh({
     heightAt: layout.landHeightAt,
@@ -71,14 +75,18 @@ export function buildSnowpeakTerrain(layout: SnowpeakLayout): THREE.Mesh {
         if (dx * dx + dz * dz < reach * reach) return rockLight;
       }
       // Subtle winding footpath hint between the hut deck and the summit bell frame.
-      const trailX = 1.6 * Math.sin((44 - z) * 0.085);
-      if (z < 43.5 && z > -45.5 && Math.abs(x - trailX) < 1.35) {
+      if (z < trailTop && z > trailBottom && Math.abs(x - trailX(z)) < 1.35) {
         return trail;
       }
       const patch = 0.5 + 0.5 * Math.sin(x * 0.14) * Math.cos(z * 0.12);
       return col.copy(snow).lerp(snowDrift, patch * 0.55);
     },
   });
+}
+
+/** The winding trail's centre line at z: it wanders 1.6 m either side of the ridge's spine (x = 0). */
+function trailX(z: number): number {
+  return 1.6 * Math.sin((52 - z) * 0.07);
 }
 
 /** A triangular prism (gable end) of half-width hw and height h, base at y = 0, extruded `depth` along Z. */
@@ -273,27 +281,32 @@ export function buildRidgeRocks(layout: SnowpeakLayout): THREE.Mesh {
 
   // Low weathered boundary stones along the south overlook and western ledge, plus wooden trail-marker stakes
   // lining the winding ascent so the ridge has clear foreground-to-summit depth cues.
+  const [, , summitZ] = layout.summit;
   for (let i = -3; i <= 3; i++) {
     const mx = i * 1.65;
-    const mz = -53.8 + Math.abs(i) * 0.22;
+    const mz = summitZ - 7.8 + Math.abs(i) * 0.22;
     const my = layout.landHeightAt(mx, mz);
     const g = new THREE.DodecahedronGeometry(0.32 + rng() * 0.12, 0);
     g.scale(1.2, 0.65, 0.85);
     c.add(g, i % 2 === 0 ? PALETTE.rockDark : PALETTE.rockLight, mx, my + 0.14, mz, rng() * 3);
   }
+  // The western ledge: a short row of stones just past the ledge walk's end, across its outward direction.
+  const ledge = layout.paths.ledge;
+  const [lx, , lz] = ledge[ledge.length - 1];
+  const out = Math.atan2(lz, lx);
   for (let i = -2; i <= 2; i++) {
-    const mx = -20.5 + Math.abs(i) * 0.25;
-    const mz = -16 + i * 1.6;
+    const mx = lx + Math.cos(out) * 3.2 - Math.sin(out) * i * 1.6 + Math.abs(i) * 0.25 * Math.cos(out);
+    const mz = lz + Math.sin(out) * 3.2 + Math.cos(out) * i * 1.6 + Math.abs(i) * 0.25 * Math.sin(out);
     const my = layout.landHeightAt(mx, mz);
     const g = new THREE.DodecahedronGeometry(0.3 + rng() * 0.1, 0);
     g.scale(0.85, 0.65, 1.2);
     c.add(g, PALETTE.rockDark, mx, my + 0.13, mz, rng() * 3);
   }
-  const markerZs = [36, 24, 10, -4, -18, -32];
+  const markerZs = [44, 30, 16, 2, -12, -26, -40];
   for (let i = 0; i < markerZs.length; i++) {
     const mz = markerZs[i];
     const side = i % 2 === 0 ? -1 : 1;
-    const mx = 1.6 * Math.sin((44 - mz) * 0.085) + side * 2.1;
+    const mx = trailX(mz) + side * 2.1;
     const my = layout.landHeightAt(mx, mz);
     const lean = (rng() - 0.5) * 0.08;
     c.cyl(0.045, 0.055, 1.05, PALETTE.timberDark, mx, my + 0.46, mz, 6, lean, -lean);
@@ -313,7 +326,7 @@ export function buildDistantPeaks(layout: SnowpeakLayout, seed: number): THREE.M
 
   const addPeak = (px: number, pz: number, baseR: number, height: number, rotY: number): void => {
     const baseY = layout.cloudSeaY - 24;
-    const g = new THREE.ConeGeometry(baseR, height, 6, 4);
+    const g = new THREE.ConeGeometry(baseR, height, 7, 5);
     g.rotateY(rotY);
     const pos = g.getAttribute('position');
     // Jitter mid-ring vertices slightly so each peak has faceted alpine ridges rather than a plain cone.
@@ -343,7 +356,7 @@ export function buildDistantPeaks(layout: SnowpeakLayout, seed: number): THREE.M
       const vy = pAttr.getY(i);
       const vz = pAttr.getZ(i);
       const jag = 9 * Math.sin(vx * 0.045 + vz * 0.038);
-      const t = THREE.MathUtils.smoothstep(vy + jag, snowLine - 10, snowLine + 12);
+      const t = THREE.MathUtils.smoothstep(vy + jag, snowLine - 5, snowLine + 5);
       tmp.copy(rockCol).lerp(snowCol, t);
       tmp.toArray(colors, i * 3);
     }

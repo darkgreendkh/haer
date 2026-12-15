@@ -22,13 +22,21 @@ export interface CloudOptions {
   minHeight?: number;
   maxHeight?: number;
   fieldRadius?: number;
+  /**
+   * Draw every puff of every cloud as one instance of a single InstancedMesh (one draw call; never frustum-culled,
+   * since the instances drift). The clouds, their drift, wrap and edge fade are the same as without it.
+   */
+  merged?: boolean;
 }
 
 function edgeScale(x: number, fieldRadius: number, edgeFade: number): number {
   return THREE.MathUtils.smoothstep(fieldRadius - Math.abs(x), 0, edgeFade);
 }
 
-/** Flattened-sphere cumulus drifting along +X. Deterministic for a given seed; unchanged when `opts` is omitted. */
+/**
+ * Flattened-sphere cumulus drifting along +X. Deterministic for a given seed; unchanged when `opts` is omitted (one
+ * mesh per puff, each cloud a child group). With `merged`, the group holds one InstancedMesh instead.
+ */
 export function createClouds(
   seed: number,
   count = DEFAULT_COUNT,
@@ -46,8 +54,11 @@ export function createClouds(
   // Clouds sit far out, often beyond fogFar: scene fog would flatten them to the horizon colour.
   material.fog = false;
 
+  const merged = opts?.merged === true;
   const group = new THREE.Group();
   group.name = 'clouds';
+  // Merged: the cloud and puff transforms live in detached objects and are composed into the instance matrices.
+  const clouds: THREE.Object3D[] = [];
   for (let c = 0; c < count; c++) {
     const cloud = new THREE.Group();
     const r = fieldRadius * Math.sqrt(rng());
@@ -61,7 +72,7 @@ export function createClouds(
       // Spread along the cloud's length; puffs are biggest in the middle and the base stays flat.
       const u = (p / (puffs - 1)) * 2 - 1;
       const size = (12 + rng() * 8) * (1 - 0.45 * Math.abs(u));
-      const puff = new THREE.Mesh(geometry, material);
+      const puff = merged ? new THREE.Object3D() : new THREE.Mesh(geometry, material);
       puff.position.set(u * halfLen + (rng() - 0.5) * 8, rng() * size * 0.5, (rng() - 0.5) * 16);
       puff.scale.set(size * (1 + rng() * 0.4), size * 0.6, size);
       puff.castShadow = false;
@@ -69,17 +80,49 @@ export function createClouds(
       cloud.add(puff);
     }
     cloud.scale.setScalar(edgeScale(cloud.position.x, fieldRadius, edgeFade));
-    group.add(cloud);
+    if (merged) clouds.push(cloud);
+    else group.add(cloud);
   }
+
+  const drift = (cloud: THREE.Object3D, dt: number): void => {
+    cloud.position.x += DRIFT_SPEED * dt;
+    if (cloud.position.x > fieldRadius) cloud.position.x -= 2 * fieldRadius;
+    cloud.scale.setScalar(edgeScale(cloud.position.x, fieldRadius, edgeFade));
+  };
+
+  if (!merged) {
+    return {
+      group,
+      update(dt: number) {
+        for (const cloud of group.children) drift(cloud, dt);
+      },
+    };
+  }
+
+  const total = clouds.reduce((n, cloud) => n + cloud.children.length, 0);
+  const instanced = new THREE.InstancedMesh(geometry, material, total);
+  instanced.name = 'clouds-instanced';
+  instanced.castShadow = false;
+  instanced.receiveShadow = false;
+  instanced.frustumCulled = false;
+  for (const cloud of clouds) for (const puff of cloud.children) puff.updateMatrix();
+  const m = new THREE.Matrix4();
+  const writeInstances = (): void => {
+    let i = 0;
+    for (const cloud of clouds) {
+      cloud.updateMatrix();
+      for (const puff of cloud.children) instanced.setMatrixAt(i++, m.multiplyMatrices(cloud.matrix, puff.matrix));
+    }
+    instanced.instanceMatrix.needsUpdate = true;
+  };
+  writeInstances();
+  group.add(instanced);
 
   return {
     group,
     update(dt: number) {
-      for (const cloud of group.children) {
-        cloud.position.x += DRIFT_SPEED * dt;
-        if (cloud.position.x > fieldRadius) cloud.position.x -= 2 * fieldRadius;
-        cloud.scale.setScalar(edgeScale(cloud.position.x, fieldRadius, edgeFade));
-      }
+      for (const cloud of clouds) drift(cloud, dt);
+      writeInstances();
     },
   };
 }

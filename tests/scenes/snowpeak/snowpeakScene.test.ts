@@ -60,9 +60,10 @@ test('the cliff railings hold a running, jumping player', async () => {
 
   // yaw = 0 faces -Z (south); yaw = -PI/2 faces +X (east); yaw = +PI/2 faces -X (west).
   const starts: Array<[string, number, number, number]> = [
-    ['east cliff', 18, 10, -Math.PI / 2],
-    ['west cliff', -18, -14, Math.PI / 2],
-    ['south overlook', 0, -50, 0],
+    ['east cliff', 42, 10, -Math.PI / 2],
+    ['west cliff', -42, -14, Math.PI / 2],
+    ['west ledge', -41, -29.5, Math.PI / 2 + 0.6],
+    ['south overlook', 0, -60, 0],
   ];
   for (const [name, x, z, yaw] of starts) {
     expect(insideRailings(x, z), `${name} start inside railings`).toBe(true);
@@ -92,6 +93,40 @@ test('the cliff railings and the boundary wall are invisible guards that never o
   scene.dispose();
 });
 
+/** Footprints currently shown: instances whose matrix is not scaled to nothing. */
+function shownFootprints(scene: SnowpeakScene): number {
+  const mesh = findObject(scene.scene, 'snowpeak-footprints') as THREE.InstancedMesh;
+  const m = new THREE.Matrix4();
+  let n = 0;
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, m);
+    if (Math.abs(m.determinant()) > 1e-9) n++;
+  }
+  return n;
+}
+
+test('feet seen through the open magic door (a remote update) never leave footprints', async () => {
+  const scene = new SnowpeakScene();
+  await scene.load(makeCtx());
+  const feet = new THREE.Vector3();
+  const walk = (remote: boolean, elapsed: number): number => {
+    for (let i = 0; i <= 150; i++) {
+      const z = 40 - (10 * i) / 150;
+      feet.set(0, layout.heightAt(0, z), z);
+      elapsed += DT;
+      scene.update({ dt: DT, elapsed, player: feet, camera, ...(remote ? { remote: true } : {}) });
+    }
+    return elapsed;
+  };
+  // The hall's player walking about while the door is open: the portal system updates this world with mapped feet.
+  let elapsed = walk(true, 0);
+  expect(shownFootprints(scene)).toBe(0);
+  // Actually walking here leaves prints.
+  elapsed = walk(false, elapsed);
+  expect(shownFootprints(scene)).toBeGreaterThan(10);
+  scene.dispose();
+});
+
 test('the spawn is on the ground and not inside a collider', async () => {
   const scene = new SnowpeakScene();
   await scene.load(makeCtx());
@@ -117,6 +152,8 @@ test('stays within the draw-call and triangle budget with one shadow-casting lig
   const { drawCalls, triangles, shadowLights } = sceneBudget(scene.scene);
   expect(shadowLights).toBe(1);
   expect(drawCalls).toBeLessThanOrEqual(SNOWPEAK.maxDrawCalls);
+  // Every flock (clouds, drift, flags, footprints) is one draw call: the world stays far below the 220 limit.
+  expect(drawCalls).toBeLessThan(60);
   expect(triangles).toBeLessThanOrEqual(SNOWPEAK.maxTriangles);
 
   let key: THREE.DirectionalLight | undefined;

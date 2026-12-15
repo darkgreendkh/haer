@@ -5,8 +5,15 @@ import type { Box } from '../interior/layout';
 import type { Anchor, Waypoint, WorldLayout } from '../world/types';
 
 /** Thin pale-blue high-altitude fog: clear across the playable ridge, softening distant peaks toward the horizon. */
-export const FOG_NEAR = 220;
-export const FOG_FAR = 1200;
+export const FOG_NEAR = 350;
+export const FOG_FAR = 1800;
+
+/**
+ * Toward the sun: low (about 20 degrees up) from the east, a little south. Level snow (N.L about 0.34) sits in the
+ * middle of the toon ramp's soft step, so every swell and flank shows: east flanks rise into the lit band, west flanks
+ * and the north-facing climb toward the spawn sink toward the cool middle band. The prayer flags shade by it too.
+ */
+export const SUN_DIR = new THREE.Vector3(0.9, 0.33, -0.2).normalize();
 
 export interface RockOutcrop {
   x: number;
@@ -37,13 +44,21 @@ export interface SnowpeakLayout extends WorldLayout {
   cairnSpot: [number, number];
 }
 
-const DOOR_Z = 48.0;
+const DOOR_Z = 56.0;
 const HUT_HALF_W = 3.8;
 const HUT_DEPTH = 5.6;
 const HUT_WALL_H = 3.2;
 const DECK_HALF_W = 4.2;
-const DECK_Z0 = 43.6;
-const SUMMIT_Z = -46.0;
+const DECK_Z0 = 51.6;
+const SUMMIT_Z = -54.0;
+/** Flat apron north of here; the spine climbs SUMMIT_RISE from here to SUMMIT_Z. */
+const APRON_Z = 50.0;
+/** Walkable rim: an ellipse of half-widths about RIM_X (x, give or take the west ledge and a little noise) by RIM_Z. */
+const RIM_X = 50.0;
+const RIM_Z = 67.5;
+/** The ridge's flanks fall this far below the spine at |x| = CROWN_HALF (about 14 degrees at their steepest). */
+const CROWN_DROP = 7.0;
+const CROWN_HALF = 48.0;
 const SUMMIT_RISE = 18.0;
 const RAILING_SEGMENTS = 44;
 const RIM_TABLE = 4096;
@@ -82,12 +97,12 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
     while (dLedge < -Math.PI) dLedge += Math.PI * 2;
     const ledgeBulge = 4.8 * Math.exp(-(dLedge * dLedge) / 0.14);
     const rx =
-      20.5 +
-      4.5 * northness +
+      RIM_X +
+      2.0 * northness +
       ledgeBulge +
       0.8 * Math.sin(3 * a + pRim1) +
       0.5 * Math.cos(5 * a + pRim2);
-    const rz = 55.4;
+    const rz = RIM_Z;
     const ca = Math.cos(a) / rx;
     const sa = Math.sin(a) / rz;
     return 1 / Math.sqrt(ca * ca + sa * sa);
@@ -107,29 +122,29 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
     return rimTable[i] + (rimTable[i + 1] - rimTable[i]) * f;
   };
 
-  /** Ridge centerline climb: flat apron (y = 0) at z >= 42, rising 18 m to the summit at z = -46, dipping slightly to the south overlook. */
+  /** Ridge centerline climb: flat apron (y = 0) north of APRON_Z, rising 18 m to the summit at SUMMIT_Z, dipping slightly to the south overlook. */
   const spineHeight = (z: number): number => {
-    if (z >= 42) return 0;
+    if (z >= APRON_Z) return 0;
     if (z >= SUMMIT_Z) {
-      const u = (42 - z) / (42 - SUMMIT_Z); // 0 at z = 42, 1 at z = -46 (88 m span)
+      const u = (APRON_Z - z) / (APRON_Z - SUMMIT_Z); // 0 at the apron, 1 at the summit (104 m span)
       return SUMMIT_RISE * (u * u * (3 - 2 * u));
     }
-    // Gently rounded south overlook beyond the summit bell frame (z = -46 .. -56).
-    const s = smoothstep(SUMMIT_Z, -57, z);
-    return SUMMIT_RISE - 1.35 * s;
+    // Gently rounded south overlook beyond the summit bell frame.
+    const s = smoothstep(SUMMIT_Z, SUMMIT_Z - 12, z);
+    return SUMMIT_RISE - 1.5 * s;
   };
 
-  /** Gentle sledding knoll on the east meadow near the hut: top around (13.5, 33.5), sliding north-east to (16.5, 41.0). */
+  /** Gentle sledding knoll on the east meadow near the hut: top around (22, 38), sliding north-east. */
   const sledKnoll = (x: number, z: number): number => {
-    const dx = (x - 13.0) / 10.5;
-    const dz = (z - 31.5) / 11.0;
+    const dx = (x - 22.0) / 10.5;
+    const dz = (z - 38.0) / 11.0;
     const r2 = dx * dx + dz * dz;
     if (r2 >= 1) return 0;
     const w = 1 - r2;
     return 1.85 * w * w;
   };
 
-  const pad = { x0: -6.2, x1: 6.2, z0: 42.6, z1: 54.0 };
+  const pad = { x0: -6.2, x1: 6.2, z0: DECK_Z0 - 1, z1: DOOR_Z + 6 };
   const PAD_BLEND = 3.2;
 
   const landHeightAt = (x: number, z: number): number => {
@@ -137,13 +152,13 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
     const a = Math.atan2(z, x);
     const rimR = rimRadiusAt(a);
 
-    // Base ridge height: spine climb minus an alpine lateral crown drop (opening valley views to the cloud sea on
-    // both flanks while keeping lateral slope <= ~17 deg) and subtle wind-sculpted snow swells.
-    const lateralFrac = clamp01(Math.abs(x) / 24);
-    const crownDrop = 4.9 * lateralFrac * lateralFrac * (3 - 2 * lateralFrac);
+    // Base ridge height: spine climb minus a lateral crown drop (the broad ridge falls away to both cliff edges, so
+    // the low sun models its flanks) and wind-sculpted snow swells.
+    const lateralFrac = clamp01(Math.abs(x) / CROWN_HALF);
+    const crownDrop = CROWN_DROP * lateralFrac * lateralFrac * (3 - 2 * lateralFrac);
     const swell =
-      0.34 * Math.sin(x / 12.5 + pSnow1) * Math.cos(z / 14.0 + pSnow2) +
-      0.20 * Math.sin((x - z) / 9.0 + pSnow2);
+      0.8 * Math.sin(x / 19.0 + pSnow1) * Math.cos(z / 16.0 + pSnow2) +
+      0.25 * Math.sin((x - z) / 9.0 + pSnow2);
 
     // Keep the hut apron and summit crown level.
     const hutDx = Math.max(pad.x0 - x, x - pad.x1, 0);
@@ -154,7 +169,7 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
     // Lateral crown shapes outer flanks away from the level hut pad and summit pad.
     let y = spineHeight(z) - crownDrop * hutMask * summitMask + swell * hutMask * summitMask + sledKnoll(x, z) * hutMask;
 
-    // Under the hut & behind the deck front sill (z > 44.1), dip the raw snow by 0.16 m so the timber deck stands proud.
+    // Under the hut & behind the deck front sill, dip the raw snow by 0.16 m so the timber deck stands proud.
     const underDeckX = 1 - smoothstep(DECK_HALF_W - 0.5, DECK_HALF_W + 0.6, Math.abs(x));
     const underDeckZ = smoothstep(DECK_Z0 + 0.4, DECK_Z0 + 1.4, z) * (1 - smoothstep(hutZ1, hutZ1 + 1.2, z));
     y -= 0.16 * underDeckX * underDeckZ;
@@ -192,14 +207,17 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
 
   // Bare alpine rock outcrops along the ridge shoulders (clear of every trail and open-snow meadow).
   const rockPlacements: Array<[number, number, number, number]> = [
-    [-12.5, 37.5, 1.8, 1.2],
-    [16.2, 22.0, 2.0, 1.4],
-    [-14.8, 12.0, 1.9, 1.3],
-    [13.2, -4.0, 1.9, 1.3],
-    [-13.5, -26.0, 1.8, 1.2],
-    [11.0, -28.0, 1.7, 1.1],
-    [-8.8, -43.0, 1.6, 1.0],
-    [8.8, -44.0, 1.6, 1.0],
+    [-22.0, 44.0, 2.0, 1.3],
+    [36.0, 22.0, 2.2, 1.5],
+    [-36.0, 20.0, 2.0, 1.3],
+    [14.0, 14.0, 1.7, 1.1],
+    [24.0, -2.0, 2.1, 1.4],
+    [40.0, 2.0, 1.8, 1.2],
+    [-44.0, 2.0, 1.8, 1.2],
+    [-18.0, -30.0, 1.9, 1.2],
+    [30.0, -30.0, 1.9, 1.2],
+    [-10.0, -58.0, 1.6, 1.0],
+    [10.0, -59.0, 1.6, 1.0],
   ];
   const rocks: RockOutcrop[] = rockPlacements.map(([x, z, radius, height]) => ({
     x,
@@ -292,7 +310,7 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
 
   // Hut prayer-flag pole (placed south-east of the deck so the fluttering flags frame the spawn view) & summit posts.
   const poleX = 5.6;
-  const poleZ = 36.2;
+  const poleZ = DOOR_Z - 11.8;
   const poleY = landHeightAt(poleX, poleZ);
   const hutFlagPole: [number, number, number] = [poleX, poleY, poleZ];
   colliders.push({ center: [poleX, poleY + 1.6, poleZ], size: [0.24, 3.4, 0.24] });
@@ -337,10 +355,10 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
   ];
 
   const sledRun: SnowpeakLayout['sledRun'] = {
-    from: [12.6, 33.5],
-    to: [15.2, 41.2],
+    from: [21.5, 38.0],
+    to: [25.5, 46.0],
   };
-  const cairnSpot: [number, number] = [-5.5, 4.0];
+  const cairnSpot: [number, number] = [-12.0, 6.0];
 
   // ==========================================================================
   // Walkable waypoint paths from the 'magic-door' spawn
@@ -348,10 +366,10 @@ export function createSnowpeakLayout(seed: number = SNOWPEAK.seed): SnowpeakLayo
   const pt = (x: number, z: number): Waypoint => [x, heightAt(x, z), z];
   const spawn = pt(0, DOOR_Z - 1.5);
   const paths: SnowpeakLayout['paths'] = {
-    summit: [spawn, pt(0, 34), pt(1.5, 16), pt(-1.5, -4), pt(1.0, -24), pt(0, SUMMIT_Z + 2.4)],
-    cairn: [spawn, pt(0, 34), pt(-2.0, 18), pt(cairnSpot[0], cairnSpot[1] + 1.8)],
-    ledge: [spawn, pt(0, 34), pt(-4.0, 14), pt(-10.5, -4), pt(-18.2, -16)],
-    sled: [spawn, pt(3.8, 42), pt(11.4, 34.8)],
+    summit: [spawn, pt(0, 42), pt(2.0, 24), pt(-2.0, 0), pt(1.5, -24), pt(0, -40), pt(0, SUMMIT_Z + 2.4)],
+    cairn: [spawn, pt(0, 42), pt(-4.0, 24), pt(cairnSpot[0], cairnSpot[1] + 1.8)],
+    ledge: [spawn, pt(0, 42), pt(-6.0, 26), pt(-20.0, 6), pt(-32.0, -14), pt(-41.0, -29.5)],
+    sled: [spawn, pt(6.0, 50), pt(19.5, 40.5)],
   };
 
   return {

@@ -12,6 +12,12 @@ export interface FrameContext {
   /** Player feet position; owned by the caller, never modify. */
   player: THREE.Vector3;
   camera: THREE.PerspectiveCamera;
+  /**
+   * True when the scene is only being seen through an open portal while the player is in another scene (the portal
+   * system's remote update): `player` and `camera` are then mapped through the portal, so nothing the player's
+   * presence causes (footprints, splashes) should happen.
+   */
+  remote?: boolean;
 }
 
 export interface SceneContext {

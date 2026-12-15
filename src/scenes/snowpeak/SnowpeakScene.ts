@@ -9,7 +9,7 @@ import { WorldScene } from '../world/WorldScene';
 import { addHeightfield } from '../world/terrain';
 import { createCloudSea } from './cloudsea';
 import { createFootprints } from './footprints';
-import { FOG_FAR, FOG_NEAR, createSnowpeakLayout } from './layout';
+import { FOG_FAR, FOG_NEAR, SUN_DIR, createSnowpeakLayout } from './layout';
 import {
   TERRAIN_SAMPLES,
   TERRAIN_SIZE,
@@ -21,8 +21,6 @@ import {
 } from './summit';
 import { type Wind, createDrift, createPrayerFlags, createWind } from './wind';
 
-/** Crisp plateau sunlight shining across the ridge from the east-south-east. */
-const KEY_DIR = new THREE.Vector3(0.58, 0.72, -0.38).normalize();
 const HORIZON = new THREE.Color(0xdfe9f2);
 const ZENITH = new THREE.Color(0x3f78c0);
 const SUN_GLOW = new THREE.Color(0xfff4de);
@@ -46,12 +44,12 @@ export class SnowpeakScene extends WorldScene {
     this.scene.background = HORIZON.clone();
     this.scene.fog = new THREE.Fog(HORIZON.clone(), FOG_NEAR, FOG_FAR);
     this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x9aa6b8, 0.8));
-    this.addKeyLight({ color: 0xfff6ea, intensity: 4.2, direction: KEY_DIR });
+    this.addKeyLight({ color: 0xfff6ea, intensity: 4.2, direction: SUN_DIR });
     const sky = createSky({
       horizon: HORIZON,
       zenith: ZENITH,
       glowColor: SUN_GLOW,
-      glowDir: KEY_DIR,
+      glowDir: SUN_DIR,
       discRadius: 0,
       stars: 0,
       wash: 0.8,
@@ -83,15 +81,13 @@ export class SnowpeakScene extends WorldScene {
     this.scene.add(buildDistantPeaks(layout, SNOWPEAK.seed));
     await ctx.yieldFrame();
 
-    // Stage 8: drifting cumulus puffs around the cloud sea (frustumCulled disabled for oblique portal views)
+    // Stage 8: a dozen-odd cumulus clouds around the cloud sea, all puffs in one instanced draw call
     const clouds = createClouds(SNOWPEAK.seed + 19, 16, {
       color: 0xbac3cf,
       minHeight: layout.cloudSeaY - 6,
       maxHeight: layout.cloudSeaY + 14,
       fieldRadius: 540,
-    });
-    clouds.group.traverse((o) => {
-      o.frustumCulled = false;
+      merged: true,
     });
     this.scene.add(clouds.group);
     this.onUpdate((frame) => clouds.update(frame.dt));
@@ -121,7 +117,9 @@ export class SnowpeakScene extends WorldScene {
     // Stage 12: snow footprints
     const footprints = createFootprints(layout);
     this.scene.add(footprints.mesh);
-    this.onUpdate((frame) => footprints.update(frame.dt, frame.player));
+    // Seen through the open magic door from the hall, `player` is the hall's feet mapped into this world: age the
+    // prints but never stamp new ones (no feet are on this snow).
+    this.onUpdate((frame) => footprints.update(frame.dt, frame.player, frame.remote === true));
     this.onDispose(() => footprints.dispose());
     await ctx.yieldFrame();
 
@@ -131,7 +129,7 @@ export class SnowpeakScene extends WorldScene {
 
     // Stage 14: structure, rock and cliff-railing colliders; the railings and the boundary wall are invisible guards
     this.addColliders(layout.colliders);
-    physics.addBoundaryWall(90, 50, 64, { guard: true });
+    physics.addBoundaryWall(100, 100, 64, { guard: true });
     await ctx.yieldFrame();
 
     // Stage 15: return door in the hut's south wall

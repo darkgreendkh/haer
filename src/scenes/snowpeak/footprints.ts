@@ -34,7 +34,8 @@ function createBootPrintGeometry(): THREE.BufferGeometry {
  */
 export function createFootprints(layout: SnowpeakLayout): {
   mesh: THREE.InstancedMesh;
-  update(dt: number, feet: THREE.Vector3): void;
+  /** `away`: the player is not in this world (a remote update through an open portal): prints age, none are made. */
+  update(dt: number, feet: THREE.Vector3, away?: boolean): void;
   count(): number;
   printAt(i: number, out: THREE.Vector3): THREE.Vector3;
   dispose(): void;
@@ -126,9 +127,47 @@ export function createFootprints(layout: SnowpeakLayout): {
     return true;
   };
 
+  /** Accumulates horizontal travel from the last feet position and stamps a print every footprintSpacing metres
+   *  while grounded on snow. Returns whether any print was stamped. */
+  const walk = (fx: number, fz: number, fy: number, dt: number): boolean => {
+    let stamped = false;
+    const dx = fx - lastX;
+    const dz = fz - lastZ;
+    const step = Math.hypot(dx, dz);
+    const maxContinuousStep = Math.max(3.5, PLAYER.runSpeed * Math.max(dt, 0.05) * 3);
+    const grounded = Math.abs(fy - layout.heightAt(fx, fz)) < GROUNDED_EPS;
+    const onSnow = grounded && layout.isSnow(fx, fz);
+
+    if (!onSnow || step > maxContinuousStep) {
+      lastX = fx;
+      lastZ = fz;
+      distAcc = 0;
+    } else if (step > 1e-6) {
+      const ux = dx / step;
+      const uz = dz / step;
+      let remaining = step;
+      let curX = lastX;
+      let curZ = lastZ;
+      const spacing = SNOWPEAK.footprintSpacing;
+
+      while (distAcc + remaining >= spacing) {
+        const need = spacing - distAcc;
+        curX += ux * need;
+        curZ += uz * need;
+        remaining -= need;
+        distAcc = 0;
+        if (layout.isSnow(curX, curZ) && stamp(curX, curZ, ux, uz)) stamped = true;
+      }
+      distAcc += remaining;
+      lastX = fx;
+      lastZ = fz;
+    }
+    return stamped;
+  };
+
   return {
     mesh,
-    update(dt: number, feet: THREE.Vector3) {
+    update(dt: number, feet: THREE.Vector3, away = false) {
       let matrixDirty = false;
       let colorDirty = false;
 
@@ -160,48 +199,18 @@ export function createFootprints(layout: SnowpeakLayout): {
       // 2. Check grounded & snow state, and accumulate horizontal travel.
       const fx = feet.x;
       const fz = feet.z;
-      if (!hasLast) {
+      if (away) {
+        // Start afresh when the player arrives: no print for the jump from the mapped feet to the real ones.
+        hasLast = false;
+        distAcc = 0;
+      } else if (!hasLast) {
         hasLast = true;
         lastX = fx;
         lastZ = fz;
-        return;
+      } else if (walk(fx, fz, feet.y, dt)) {
+        matrixDirty = true;
+        colorDirty = true;
       }
-
-      const dx = fx - lastX;
-      const dz = fz - lastZ;
-      const step = Math.hypot(dx, dz);
-      const maxContinuousStep = Math.max(3.5, PLAYER.runSpeed * Math.max(dt, 0.05) * 3);
-      const grounded = Math.abs(feet.y - layout.heightAt(fx, fz)) < GROUNDED_EPS;
-      const onSnow = grounded && layout.isSnow(fx, fz);
-
-      if (!onSnow || step > maxContinuousStep) {
-        lastX = fx;
-        lastZ = fz;
-        distAcc = 0;
-      } else if (step > 1e-6) {
-        const ux = dx / step;
-        const uz = dz / step;
-        let remaining = step;
-        let curX = lastX;
-        let curZ = lastZ;
-        const spacing = SNOWPEAK.footprintSpacing;
-
-        while (distAcc + remaining >= spacing) {
-          const need = spacing - distAcc;
-          curX += ux * need;
-          curZ += uz * need;
-          remaining -= need;
-          distAcc = 0;
-          if (layout.isSnow(curX, curZ) && stamp(curX, curZ, ux, uz)) {
-            matrixDirty = true;
-            colorDirty = true;
-          }
-        }
-        distAcc += remaining;
-        lastX = fx;
-        lastZ = fz;
-      }
-
       if (matrixDirty) mesh.instanceMatrix.needsUpdate = true;
       if (colorDirty && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },

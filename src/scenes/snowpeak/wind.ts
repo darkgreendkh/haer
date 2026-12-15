@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SNOWPEAK } from '../../config';
 import { mulberry32 } from '../../core/random';
 import { styleUniforms } from '../../render/style';
+import { SUN_DIR } from './layout';
 
 const GUST_RISE = 0.3;
 const GUST_FALL = 1.0;
@@ -368,7 +369,7 @@ export function createPrayerFlags(
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     uTime: { value: 0 },
     uStrength: wind.strength,
-    uSunDir: { value: new THREE.Vector3(0.58, 0.72, -0.38).normalize() },
+    uSunDir: { value: SUN_DIR.clone() },
     uPaper: styleUniforms.uPaper,
     uPaperStrength: styleUniforms.uPaperStrength,
   };

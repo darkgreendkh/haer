@@ -56,6 +56,7 @@ export class PortalSystem {
       elapsed: 0,
       player: TMP_REMOTE_FEET,
       camera: this.remoteCamera,
+      remote: true,
     };
   }
 

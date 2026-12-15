@@ -66,6 +66,7 @@ function makeFakeScene(id: string, portal: FakePortal, withPhysics = false) {
         elapsed: f.elapsed,
         player: f.player.clone(),
         camera: f.camera,
+        remote: f.remote,
       });
     },
     dispose: () => {
@@ -258,6 +259,8 @@ describe('PortalSystem', () => {
     expect(b.updates[0].player.x).toBeCloseTo(expected.x, 4);
     expect(b.updates[0].player.y).toBeCloseTo(expected.y, 4);
     expect(b.updates[0].player.z).toBeCloseTo(expected.z, 4);
+    // The far scene is told the player is not in it (its feet are the mapped hall feet).
+    expect(b.updates[0].remote).toBe(true);
 
     sys.dispose();
   });
