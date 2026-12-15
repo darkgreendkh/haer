@@ -13,12 +13,11 @@ export interface PortalDoorOptions {
   id: string;
   anchor: { position: [number, number, number]; rotY: number };
   physics: PhysicsWorld;
-  /** Where it leads; null = leads nowhere (then the prompt is `unavailablePrompt`). */
+  /** Where it leads; null = leads nowhere (then the door has no prompt, no highlight and will not open). */
   target(): PortalLink | null;
   /** True when the far scene is ready (the door opens only then). */
   ready(): boolean;
   preparingPrompt: string;
-  unavailablePrompt: string;
   leafColor: number;
   frameColor: number;
 }
@@ -174,7 +173,7 @@ export class PortalDoor implements Portal {
     if (this.isDoorOpenState()) {
       return this.tooCloseToClose() ? null : '关上门';
     }
-    if (this.opts.target() === null) return this.opts.unavailablePrompt;
+    if (this.opts.target() === null) return null;
     if (!this.opts.ready()) return this.opts.preparingPrompt;
     return '推开门';
   }

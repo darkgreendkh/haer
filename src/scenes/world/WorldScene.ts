@@ -125,7 +125,6 @@ export abstract class WorldScene implements GameScene {
       target: () => ({ sceneId: 'interior', portalId: 'magic-door' }),
       ready: () => ctx.isReady('interior'),
       preparingPrompt: '城堡那边正在准备…',
-      unavailablePrompt: '这扇门后还什么都没有',
       leafColor: DOOR_LEAF,
       frameColor: DOOR_FRAME,
     });

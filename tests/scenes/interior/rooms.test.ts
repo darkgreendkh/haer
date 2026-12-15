@@ -100,7 +100,7 @@ test('every interactable is reachable: some floor point within reach sees it uno
     preload: () => {},
     isReady: () => false,
     release: () => {},
-    has: () => false,
+    has: () => true, // the magic door must lead somewhere to be pickable
     yieldFrame: () => Promise.resolve(),
   });
   scene.scene.updateMatrixWorld(true);

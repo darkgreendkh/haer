@@ -19,7 +19,6 @@ function makeDoor(physics: PhysicsWorld, opts?: {
     target: opts?.target ?? (() => ({ sceneId: 'seaside', portalId: 'magic-door' })),
     ready: opts?.ready ?? (() => true),
     preparingPrompt: '门后的世界正在准备…',
-    unavailablePrompt: '这扇门后还什么都没有',
     leafColor: 0x523520,
     frameColor: 0xc99c47,
   });
@@ -143,6 +142,20 @@ test('every mesh of the door owns its material', () => {
     }
   });
   expect(seen.size).toBeGreaterThanOrEqual(3); // frame, leaf, surface
+
+  door.dispose();
+  physics.dispose();
+});
+
+test('a door whose target is null shows no prompt and does not open', () => {
+  const physics = new PhysicsWorld();
+  const door = makeDoor(physics, { target: () => null });
+  const farPlayer = new THREE.Vector3(0, 0, -2);
+
+  expect(door.interactable.prompt()).toBeNull();
+  door.interactable.interact();
+  door.update(PORTAL.openTime + 0.05, farPlayer);
+  expect(door.openness).toBe(0);
 
   door.dispose();
   physics.dispose();

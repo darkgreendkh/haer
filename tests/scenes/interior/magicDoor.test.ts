@@ -97,7 +97,24 @@ test("the magic door links to the dial's world only when that world is registere
 
   magicDoorState.dial = 1;
   expect(magic.door.link()).toBeNull();
-  expect(magic.door.interactable.prompt()).toBe('这扇门后还什么都没有');
+
+  magic.dispose();
+  physics.dispose();
+});
+
+test('a magic door leading nowhere shows no prompt and does not open', () => {
+  const layout = createLayout();
+  const physics = new PhysicsWorld();
+  const { ctx, readySet } = makeRecordingCtx([]);
+  readySet.add('seaside');
+  const magic = createMagicDoor(layout, ctx, physics);
+  const farPlayer = new THREE.Vector3(0, 0, 0);
+
+  expect(magic.door.link()).toBeNull();
+  expect(magic.door.interactable.prompt()).toBeNull();
+  magic.door.interactable.interact();
+  magic.update(PORTAL.openTime + 0.05, farPlayer);
+  expect(magic.door.openness).toBe(0);
 
   magic.dispose();
   physics.dispose();

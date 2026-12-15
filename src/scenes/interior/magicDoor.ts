@@ -24,7 +24,6 @@ export function createMagicDoor(layout: Layout, ctx: SceneContext, physics: Phys
     },
     ready: () => ctx.isReady(WORLD_DIAL[magicDoorState.dial].id),
     preparingPrompt: '门后的世界正在准备…',
-    unavailablePrompt: '这扇门后还什么都没有',
     leafColor: 0x523520,
     frameColor: 0xc99c47,
   });
