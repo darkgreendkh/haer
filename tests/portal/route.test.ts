@@ -10,7 +10,14 @@ import { mapSpawn, portalMatrix } from '../../src/portal/portalMath';
 import { InteriorScene } from '../../src/scenes/interior/InteriorScene';
 import { magicDoorState } from '../../src/scenes/interior/magicDoorState';
 import { SeasideScene } from '../../src/scenes/seaside/SeasideScene';
+import { StarlakeScene } from '../../src/scenes/starlake/StarlakeScene';
 import { makeCtx } from '../helpers/worldChecks';
+
+/** The worlds behind the magic door, by dial position. */
+const WORLDS = [
+  { dial: 0, id: 'seaside', make: (): GameScene => new SeasideScene() },
+  { dial: 1, id: 'starlake', make: (): GameScene => new StarlakeScene() },
+];
 
 beforeAll(async () => {
   await initPhysics();
@@ -60,7 +67,8 @@ async function flushMicrotasks(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-test('walking from the hall through the magic door to the seaside and back keeps the view continuous', async () => {
+test.each(WORLDS)('walking from the hall through the magic door to the $id and back keeps the view continuous', async ({ dial, id, make }) => {
+  magicDoorState.dial = dial;
   const camera = new THREE.PerspectiveCamera(70, 1.5, 0.1, 1000);
   const fader = makeFakeFader();
   const player = new PlayerController(camera);
@@ -96,7 +104,7 @@ test('walking from the hall through the magic door to the seaside and back keeps
     interiorLoads++;
     return new InteriorScene();
   });
-  manager.register('seaside', () => new SeasideScene());
+  manager.register(id, make);
 
   await manager.goTo('interior');
   fader.calls.length = 0; // clear initial goTo fade calls
@@ -105,14 +113,14 @@ test('walking from the hall through the magic door to the seaside and back keeps
   const dt = 1 / 60;
   let elapsed = 0;
 
-  // Step time past preloadDelay so interior triggers seaside preload
+  // Step time past preloadDelay so interior triggers the world's preload
   const delaySteps = Math.ceil((PORTAL.preloadDelay + 0.2) / dt);
   for (let i = 0; i < delaySteps; i++) {
     elapsed += dt;
     manager.current!.update({ dt, elapsed, player: player.position, camera });
   }
   await Promise.all(preloadPromises);
-  expect(manager.isReady('seaside')).toBe(true);
+  expect(manager.isReady(id)).toBe(true);
 
   // Move player in front of the magic door facing +X (yaw = -PI/2), tilt pitch slightly upward
   player.teleport(new THREE.Vector3(5.6, 0, -0.3), -Math.PI / 2);
@@ -135,27 +143,27 @@ test('walking from the hall through the magic door to the seaside and back keeps
   }
   expect(manager.current!.portals![0].openness).toBe(1);
 
-  // Walk straight through the magic door into seaside
+  // Walk straight through the magic door into the world
   const hallPortal = manager.current!.portals![0];
-  const seasideScene = manager.resident('seaside')!;
-  const seasidePortal = seasideScene.portals![0];
-  const matHtoS = portalMatrix(hallPortal.anchor, seasidePortal.anchor, new THREE.Matrix4());
+  const worldScene = manager.resident(id)!;
+  const worldPortal = worldScene.portals![0];
+  const matHtoW = portalMatrix(hallPortal.anchor, worldPortal.anchor, new THREE.Matrix4());
 
-  let swappedToSeaside = false;
+  let swappedToWorld = false;
   for (let i = 0; i < 180; i++) {
     elapsed += dt;
     player.update(dt, { forward: 1, right: 0, run: false, jump: false }, { dx: 0, dy: 0 }, true);
     manager.current!.physics.step(dt);
 
     const camBefore = camera.position.clone();
-    const expectedAt = mapSpawn(player.position, player.yaw, hallPortal.anchor, seasidePortal.anchor);
+    const expectedAt = mapSpawn(player.position, player.yaw, hallPortal.anchor, worldPortal.anchor);
     const crossing = portals.checkCrossing(manager.current!, player.position, player.yaw, resident);
     if (crossing && manager.swap(crossing.sceneId, crossing.at, crossing.portalId)) {
       portals.resetCrossing(player.position);
-      swappedToSeaside = true;
+      swappedToWorld = true;
 
-      expect(manager.current!.id).toBe('seaside');
-      const expectedCam = camBefore.clone().applyMatrix4(matHtoS);
+      expect(manager.current!.id).toBe(id);
+      const expectedCam = camBefore.clone().applyMatrix4(matHtoW);
       expect(camera.position.distanceTo(expectedCam)).toBeLessThan(1e-4);
       expect(player.pitch).toBeCloseTo(initialPitch, 6);
       expect(player.yaw).toBeCloseTo(expectedAt.yaw, 6);
@@ -169,9 +177,9 @@ test('walking from the hall through the magic door to the seaside and back keeps
     manager.current!.update({ dt, elapsed, player: player.position, camera });
     portals.updateRemote(manager.current!, { dt, elapsed, player: player.position, camera }, resident);
   }
-  expect(swappedToSeaside).toBe(true);
+  expect(swappedToWorld).toBe(true);
 
-  // Walk a short distance into seaside, then turn around (yaw = PI, facing +Z) and walk back through return door
+  // Walk a short distance into the world, then turn around (yaw = PI, facing +Z) and walk back through return door
   for (let i = 0; i < 20; i++) {
     elapsed += dt;
     player.update(dt, { forward: 1, right: 0, run: false, jump: false }, { dx: 0, dy: 0 }, true);
@@ -211,17 +219,18 @@ test('walking from the hall through the magic door to the seaside and back keeps
 
   player.detach();
   portals.dispose();
-  manager.release('seaside');
+  manager.release(id);
   manager.current?.dispose();
 });
 
-test('leaving the castle by the front door releases the interior and the preloaded world', async () => {
+test.each(WORLDS)('leaving the castle by the front door releases the interior and the preloaded $id', async ({ dial, id, make }) => {
+  magicDoorState.dial = dial;
   const camera = new THREE.PerspectiveCamera(70, 1.5, 0.1, 1000);
   const fader = makeFakeFader();
   const player = new PlayerController(camera);
 
   let interiorLoads = 0;
-  let seasideLoads = 0;
+  let worldLoads = 0;
   const preloadPromises: Promise<boolean>[] = [];
   const goToPromises: Promise<boolean>[] = [];
 
@@ -251,9 +260,9 @@ test('leaving the castle by the front door releases the interior and the preload
     interiorLoads++;
     return new InteriorScene();
   });
-  manager.register('seaside', () => {
-    seasideLoads++;
-    return new SeasideScene();
+  manager.register(id, () => {
+    worldLoads++;
+    return make();
   });
 
   await manager.goTo('interior');
@@ -268,9 +277,9 @@ test('leaving the castle by the front door releases the interior and the preload
   await Promise.all(preloadPromises);
   preloadPromises.length = 0;
 
-  const firstSeaside = manager.resident('seaside')!;
-  expect(firstSeaside).not.toBeNull();
-  expect(seasideLoads).toBe(1);
+  const firstWorld = manager.resident(id)!;
+  expect(firstWorld).not.toBeNull();
+  expect(worldLoads).toBe(1);
 
   // Exit via the inside front door
   const frontDoor = manager.current!.interactables!.find((it) => it.prompt() === '出门');
@@ -285,23 +294,23 @@ test('leaving the castle by the front door releases the interior and the preload
 
   expect(manager.current!.id).toBe('grassland');
   expect(firstInterior.physics.disposed).toBe(true);
-  expect(firstSeaside.physics.disposed).toBe(true);
+  expect(firstWorld.physics.disposed).toBe(true);
   expect(manager.resident('interior')).toBeNull();
-  expect(manager.resident('seaside')).toBeNull();
+  expect(manager.resident(id)).toBeNull();
 
-  // Re-enter the castle: interior loads fresh, dial stays 0, seaside preloads again after 0.8 s
+  // Re-enter the castle: interior loads fresh, the dial is kept, the world preloads again after 0.8 s
   await manager.goTo('interior');
   expect(interiorLoads).toBe(2);
-  expect(magicDoorState.dial).toBe(0);
+  expect(magicDoorState.dial).toBe(dial);
   for (let i = 0; i < Math.ceil((PORTAL.preloadDelay + 0.2) / dt); i++) {
     elapsed += dt;
     manager.current!.update({ dt, elapsed, player: player.position, camera });
   }
   await Promise.all(preloadPromises);
-  expect(seasideLoads).toBe(2);
-  expect(manager.isReady('seaside')).toBe(true);
+  expect(worldLoads).toBe(2);
+  expect(manager.isReady(id)).toBe(true);
 
   player.detach();
-  manager.release('seaside');
+  manager.release(id);
   manager.current?.dispose();
 });

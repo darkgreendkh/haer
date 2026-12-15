@@ -3,13 +3,14 @@ import type { SceneFactory } from '../../src/core/GameScene';
 import { WORLD_DIAL } from '../../src/scenes/interior/magicDoorState';
 import { registerScenes } from '../../src/scenes/registry';
 
-test('registers grassland, interior and the seaside; world factories load lazily', async () => {
+test('registers grassland, interior, the seaside and the starlit lake; world factories load lazily', async () => {
   const factories = new Map<string, SceneFactory>();
   registerScenes({ register: (id, factory) => { factories.set(id, factory); } });
 
   expect(factories.has('grassland')).toBe(true);
   expect(factories.has('interior')).toBe(true);
   expect(factories.has('seaside')).toBe(true);
+  expect(factories.has('starlake')).toBe(true);
 
   const dialIds: string[] = WORLD_DIAL.map((w) => w.id);
   const worlds = [...factories.keys()].filter((id) => id !== 'grassland' && id !== 'interior');

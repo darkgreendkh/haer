@@ -119,3 +119,11 @@ export const SEASIDE = {
   maxDrawCalls: 220,
   maxTriangles: 600_000,
 };
+
+/** Starlit lake world tuning and render budget. */
+export const STARLAKE = {
+  seed: 1107, playableHalf: 55, maxWalkSlopeDeg: 25, lakeRadius: 30,
+  fireflies: 160, motes: 60, scatterRadius: 2.5, scatterTime: 3,
+  ripples: 16, moonIntensity: 0.9, hemiIntensity: 0.35,
+  maxDrawCalls: 220, maxTriangles: 600_000,
+};

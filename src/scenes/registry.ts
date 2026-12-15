@@ -5,6 +5,7 @@ import { InteriorScene } from './interior/InteriorScene';
 /** The worlds behind the magic door (ids as in WORLD_DIAL), each loaded on demand as its own chunk. */
 const WORLDS: Record<string, () => Promise<GameScene>> = {
   seaside: async () => new (await import('./seaside/SeasideScene')).SeasideScene(),
+  starlake: async () => new (await import('./starlake/StarlakeScene')).StarlakeScene(),
 };
 
 /** Registers every scene: the grassland and the castle interior up front, the worlds lazily. */
