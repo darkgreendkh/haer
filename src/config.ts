@@ -145,7 +145,7 @@ export const SNOWPEAK = {
   footprints: 80,
   footprintSpacing: 0.7,
   footprintLife: 40,
-  drift: 600,
+  drift: 3200,
   gustTime: 4,
   maxDrawCalls: 220,
   maxTriangles: 600_000,
@@ -169,8 +169,8 @@ export const AUDIO = {
   /** Scene changes behind the paper fade: out with the fade (FADE_MS), in a little slower than the picture. */
   sceneFadeOut: FADE_MS / 1000,
   sceneFadeIn: 1.2,
-  /** Crossfade between two worlds when walking through a doorway portal. */
-  portalCrossfade: 1.5,
+  /** Crossfade between two worlds when walking through a doorway portal: short, so each space keeps its own sound. */
+  portalCrossfade: 0.5,
   /** How far ahead (seconds) scattered one-shots are scheduled on the audio clock. */
   lookahead: 0.2,
   /** Length of the looping noise buffers. */

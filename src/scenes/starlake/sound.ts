@@ -1,56 +1,66 @@
 import type { Ambience } from '../../audio/AmbienceDirector';
-import { type SoundKit, panned, wobble } from '../../audio/kit';
-import { Mix, NoiseBed, Scatter } from '../../audio/layers';
+import { type SoundKit, panned } from '../../audio/kit';
+import { Mix, Scatter } from '../../audio/layers';
 import { cricket, frog } from '../../audio/voices';
-import type { FrameContext } from '../../core/GameScene';
 
 /** Three crickets around you, each its own pitch and place. */
 const CRICKETS = [
-  { pitch: 4300, pan: -0.6, gain: 0.022 },
-  { pitch: 4800, pan: 0.25, gain: 0.016 },
-  { pitch: 5400, pan: 0.7, gain: 0.02 },
+  { pitch: 4300, pan: -0.6, gain: 0.02 },
+  { pitch: 4800, pan: 0.25, gain: 0.014 },
+  { pitch: 5400, pan: 0.7, gain: 0.018 },
 ];
 
-/** Output trim, measured in the browser so this scene sits near -30 dBFS RMS at the default volume. */
-const TRIM = 4.2;
+/** Output trim, measured in the browser (see the plan 6a notes). */
+const TRIM = 3;
 
-/** Starlake: crickets, now and then a frog, water lapping softly at the shore, the still night air. */
+/** A cricket that sings in bouts: a few seconds of chirping, then a longer rest. */
+class Bout {
+  private singing = false;
+  private until: number;
+  constructor(private readonly kit: SoundKit, private readonly sing: { min: number; max: number }, private readonly rest: { min: number; max: number }) {
+    this.until = kit.now + kit.range(0, rest.max);
+  }
+  /** True while this voice is in a singing bout. */
+  update(): boolean {
+    const now = this.kit.now;
+    if (now >= this.until) {
+      this.singing = !this.singing;
+      const span = this.singing ? this.sing : this.rest;
+      this.until = now + this.kit.range(span.min, span.max);
+    }
+    return this.singing;
+  }
+}
+
+/**
+ * Starlake: a windless, still night. No steady noise at all: only now and then a cricket sings for a while, and a
+ * frog calls from the reeds.
+ */
 export function createStarlakeAmbience(kit: SoundKit): Ambience {
   const mix = new Mix(kit, TRIM);
-  const air = mix.add(new NoiseBed(kit, { color: 'pink', type: 'lowpass', frequency: 600, gain: 0.03 }));
-  const water = mix.add(new NoiseBed(kit, { color: 'brown', type: 'lowpass', frequency: 450, gain: 0.04 }));
-  const lap = mix.add(new NoiseBed(kit, { color: 'pink', type: 'bandpass', frequency: 1200, q: 0.7, gain: 0 }));
-  const sfx = kit.gain(1);
-  sfx.connect(mix.output);
-
   const pans: AudioNode[] = [];
   const crickets = CRICKETS.map((c) => {
-    const out = panned(kit, sfx, c.pan);
+    const out = panned(kit, mix.output, c.pan);
     pans.push(out);
-    return new Scatter(kit, { min: 0.3, max: 0.65 }, (when) => cricket(kit, out, when, { pitch: c.pitch, gain: c.gain }));
+    return {
+      bout: new Bout(kit, { min: 4, max: 12 }, { min: 8, max: 25 }),
+      chirps: new Scatter(kit, { min: 0.3, max: 0.65 }, (when) => cricket(kit, out, when, { pitch: c.pitch, gain: c.gain })),
+    };
   });
-  const frogOut = panned(kit, sfx, -0.2);
-  const frogs = new Scatter(kit, { min: 3, max: 10 }, (when) => {
-    frog(kit, frogOut, when, { pitch: kit.range(140, 220), gain: 0.05 });
+  const frogOut = panned(kit, mix.output, -0.2);
+  pans.push(frogOut);
+  const frogs = new Scatter(kit, { min: 6, max: 18 }, (when) => {
+    frog(kit, frogOut, when, { pitch: kit.range(380, 520), gain: 0.04 });
   });
 
   return {
     output: mix.output,
-    update(frame: FrameContext) {
-      const t = frame.elapsed;
-      const l = wobble(t / 3.2, 3) * wobble(t / 1.3, 4);
-      water.set(0.03 + 0.04 * l, 380 + 220 * l, 0.3);
-      lap.set(0.014 * l, undefined, 0.2);
-      air.set(0.03);
-      // The crickets hush a little in waves, as a chorus does.
-      const chorus = 0.6 + 0.4 * wobble(t / 9, 5);
-      for (const c of crickets) c.update(chorus);
+    update() {
+      for (const c of crickets) c.chirps.update(c.bout.update() ? 1 : 0);
       frogs.update();
     },
     dispose() {
       mix.dispose();
-      sfx.disconnect();
-      frogOut.disconnect();
       for (const p of pans) p.disconnect();
     },
   };

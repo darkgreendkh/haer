@@ -100,22 +100,34 @@ export function cricket(kit: SoundKit, out: AudioNode, when: number, opts: { pit
   }
 }
 
-/** A frog: one or two croaks, each a burr of low pulses. */
+/**
+ * A frog: a "rib-bit" of one or two short calls. Each call is a buzzy tone (sawtooth through two formant bands)
+ * pulsed some 40-60 times a second, the rasp of a real frog, with a little upward pitch bend.
+ */
 export function frog(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; gain: number }): void {
-  const low = kit.filter('lowpass', 900, 0.9);
-  low.connect(out);
-  const croaks = 1 + Math.floor(kit.rng() * 2);
+  const calls = 1 + Math.floor(kit.rng() * 2);
+  const f1 = kit.filter('bandpass', opts.pitch * 2.1, 4);
+  const f2 = kit.filter('bandpass', opts.pitch * 3.6, 5);
+  f1.connect(out);
+  f2.connect(out);
   let t = when;
-  for (let c = 0; c < croaks; c++) {
-    const pulses = 5 + Math.floor(kit.rng() * 4);
-    for (let i = 0; i < pulses; i++) {
-      const tp = t + i * 0.034;
-      const g = envelope(kit, low, tp, opts.gain, 0.005, 0.03);
-      const o = osc(kit, 'triangle', opts.pitch * kit.range(0.97, 1.03), tp);
-      o.connect(g);
-      play(o, tp, 0.04, [g]);
-    }
-    t += pulses * 0.034 + kit.range(0.15, 0.3);
+  for (let c = 0; c < calls; c++) {
+    const dur = kit.range(0.09, 0.15);
+    const g = envelope(kit, f1, t, opts.gain, 0.012, dur);
+    g.connect(f2);
+    // Pulsing: an LFO swings the call's amplitude between silence and full.
+    const am = kit.gain(0.5);
+    am.connect(g);
+    const lfo = osc(kit, 'square', kit.range(40, 60), t);
+    const depth = kit.gain(0.5);
+    lfo.connect(depth);
+    depth.connect(am.gain);
+    play(lfo, t, dur, [depth]);
+    const o = osc(kit, 'sawtooth', opts.pitch, t);
+    o.frequency.linearRampToValueAtTime(opts.pitch * 1.12, t + dur);
+    o.connect(am);
+    play(o, t, dur, [am, g]);
+    t += dur + kit.range(0.05, 0.09);
   }
 }
 
@@ -172,4 +184,36 @@ export function flap(kit: SoundKit, out: AudioNode, when: number, opts: { gain: 
     noiseBurst(kit, band, t, 0.07, [band, g]);
     t += kit.range(0.07, 0.12);
   }
+}
+
+/** A knot of sap popping in the fire: a low knock with a bright snap on top. */
+export function pop(kit: SoundKit, out: AudioNode, when: number, opts: { gain: number }): void {
+  const knock = kit.filter('bandpass', kit.range(280, 520), 3);
+  const g = envelope(kit, out, when, opts.gain, 0.001, 0.05);
+  knock.connect(g);
+  noiseBurst(kit, knock, when, 0.05, [knock, g]);
+  crackle(kit, out, when + 0.004, { gain: opts.gain * 0.8 });
+}
+
+/** Sap hissing out of a log: soft high noise that swells and fades over about a second. */
+export function sizzle(kit: SoundKit, out: AudioNode, when: number, opts: { gain: number }): void {
+  const dur = kit.range(0.6, 1.4);
+  const hp = kit.filter('highpass', kit.range(2500, 4000), 0.7);
+  const g = kit.ctx.createGain();
+  g.gain.value = 0;
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(opts.gain, when + dur * 0.35);
+  g.gain.linearRampToValueAtTime(0, when + dur);
+  g.connect(out);
+  hp.connect(g);
+  noiseBurst(kit, hp, when, dur, [hp, g]);
+}
+
+/** One raindrop landing: a tiny tick of noise in a random band (many make the patter of rain). */
+export function raindrop(kit: SoundKit, out: AudioNode, when: number, opts: { low: number; high: number; q: number; gain: number }): void {
+  const dur = kit.range(0.003, 0.009);
+  const band = kit.filter('bandpass', kit.range(opts.low, opts.high), opts.q);
+  const g = envelope(kit, out, when, opts.gain * kit.range(0.3, 1), 0.0005, dur);
+  band.connect(g);
+  noiseBurst(kit, band, when, dur + 0.005, [band, g]);
 }

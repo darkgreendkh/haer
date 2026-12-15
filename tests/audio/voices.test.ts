@@ -14,6 +14,9 @@ const VOICES: Array<[string, (kit: ReturnType<typeof createKit>, out: AudioNode,
   ['drip', (k, o, w) => V.drip(k, o, w, { pitch: 700, gain: 0.1 })],
   ['bell', (k, o, w) => V.bell(k, o, w, { pitch: 392, gain: 0.1, decay: 3 })],
   ['flap', (k, o, w) => V.flap(k, o, w, { gain: 0.1 })],
+  ['pop', (k, o, w) => V.pop(k, o, w, { gain: 0.1 })],
+  ['sizzle', (k, o, w) => V.sizzle(k, o, w, { gain: 0.1 })],
+  ['raindrop', (k, o, w) => V.raindrop(k, o, w, { low: 1500, high: 5000, q: 1.5, gain: 0.1 })],
 ];
 
 describe.each(VOICES)('%s', (_name, play) => {
