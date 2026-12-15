@@ -23,6 +23,8 @@ export class SceneManager {
     fader: Fader;
     context: SceneContext;
     onEnter: (scene: GameScene, spawn: SpawnPoint) => void;
+    /** A paper-fade switch away from `scene` is starting (not called on the very first entry). */
+    onLeave?: (scene: GameScene) => void;
     onSwap: (scene: GameScene, at: SpawnPoint, portalId: string) => void;
   }) {}
 
@@ -121,7 +123,10 @@ export class SceneManager {
     try {
       const { fader, context, onEnter } = this.deps;
       // Nothing to fade away on the very first entry (the caller keeps the fader opaque while booting).
-      if (this._current) await fader.out(FADE_MS);
+      if (this._current) {
+        this.deps.onLeave?.(this._current);
+        await fader.out(FADE_MS);
+      }
 
       // Clear _current first so old is considered gone even if dispose throws.
       if (this._current && this._current.id !== id) {

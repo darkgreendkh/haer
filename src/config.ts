@@ -150,3 +150,29 @@ export const SNOWPEAK = {
   maxDrawCalls: 220,
   maxTriangles: 600_000,
 };
+
+/**
+ * Sound. Levels are linear gains; everything changes through ramps, never a jump. Kept quiet on purpose: better that
+ * someone turns it up than that it startles them.
+ */
+export const AUDIO = {
+  master: 0.8,
+  buses: { ambience: 0.7, sfx: 0.8, music: 0.5, ui: 0.6 },
+  /** Seconds for the sound to rise after the first click unlocks audio. */
+  unlockFadeIn: 3,
+  /** Seconds to fade out when the tab is hidden, and back in when it shows again. */
+  hideFade: 2,
+  /** Master multiplier while the pause layer is up. */
+  pauseDuck: 0.5,
+  /** Seconds to settle into a new pause/unpause level. */
+  pauseFade: 0.8,
+  /** Scene changes behind the paper fade: out with the fade (FADE_MS), in a little slower than the picture. */
+  sceneFadeOut: FADE_MS / 1000,
+  sceneFadeIn: 1.2,
+  /** Crossfade between two worlds when walking through a doorway portal. */
+  portalCrossfade: 1.5,
+  /** How far ahead (seconds) scattered one-shots are scheduled on the audio clock. */
+  lookahead: 0.2,
+  /** Length of the looping noise buffers. */
+  noiseSeconds: 6,
+};

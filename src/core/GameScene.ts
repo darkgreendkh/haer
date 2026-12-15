@@ -1,4 +1,6 @@
 import type * as THREE from 'three';
+import type { Ambience } from '../audio/AmbienceDirector';
+import type { SoundKit } from '../audio/kit';
 import type { Interactable } from '../interact/Interactable';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
@@ -66,6 +68,8 @@ export interface GameScene {
   readonly portals?: readonly Portal[];
   /** Fixed camera for ?still=1. */
   stillPose?(): StillPose;
+  /** Background sound while this is the current scene (see AmbienceDirector); scenes without one are silent. */
+  createAmbience?(kit: SoundKit): Ambience;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
 }
