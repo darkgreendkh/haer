@@ -50,10 +50,13 @@ export function lightSnapshot(root: THREE.Object3D): Array<[string, boolean]> {
 }
 
 /**
- * Loads a fresh scene twice, timing the synchronous work between yieldFrame calls (the last entry runs from the
- * last yield to the end of load). Returns the per-stage minimum, so one OS preemption spike never flakes a test.
+ * Loads a fresh scene once untimed (warm-up: JIT, module-level caches) and then `runs` more times, timing the
+ * synchronous work between yieldFrame calls (the last entry runs from the last yield to the end of load). Returns
+ * the per-stage minimum. A genuinely heavy stage is slow in every run; a scheduling spike from parallel workers
+ * lands on a random stage of a random run (measured: 20-70 ms spikes, never the same stage twice), so the minimum
+ * over several runs discards it without hiding real cost.
  */
-export async function stageDurations(make: () => GameScene): Promise<number[]> {
+export async function stageDurations(make: () => GameScene, runs = 3): Promise<number[]> {
   const measure = async (): Promise<number[]> => {
     const stamps: number[] = [performance.now()];
     const scene = make();
@@ -68,9 +71,10 @@ export async function stageDurations(make: () => GameScene): Promise<number[]> {
     for (let i = 1; i < stamps.length; i++) out.push(stamps[i] - stamps[i - 1]);
     return out;
   };
-  const a = await measure();
-  const b = await measure();
-  return a.map((v, i) => Math.min(v, b[i] ?? v));
+  await measure(); // warm-up, discarded
+  const all: number[][] = [];
+  for (let r = 0; r < runs; r++) all.push(await measure());
+  return all[0].map((_, i) => Math.min(...all.map((run) => run[i] ?? Infinity)));
 }
 
 /** Disposes a loaded scene and checks every geometry, material, the directional light and the physics world are freed. */

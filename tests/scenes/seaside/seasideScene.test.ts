@@ -84,7 +84,7 @@ test('stays within the draw-call and triangle budget', async () => {
 });
 
 test('load yields between stages and no stage runs longer than 30 ms in tests', async () => {
-  // Per-stage minimum over two runs, so a single OS preemption spike under 55-worker load never flakes
+  // Per-stage minimum over several runs after a warm-up, so scheduling spikes under parallel-worker load never flake
   const best = await stageDurations(() => new SeasideScene());
   expect(best.length - 1).toBeGreaterThanOrEqual(6);
   expect(Math.max(...best)).toBeLessThan(30);
