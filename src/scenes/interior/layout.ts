@@ -8,6 +8,11 @@ export interface Box {
   size: [number, number, number];
   rotY?: number;
   tiltX?: number;
+  /**
+   * An invisible guard (a tall wall over a low railing, a shoreline fence): blocks the player but never occludes
+   * interaction. Colliders built from Box pass it to PhysicsWorld.addBox(..., { guard }).
+   */
+  guard?: boolean;
 }
 
 export interface ShellBox extends Box {

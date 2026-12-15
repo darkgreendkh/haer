@@ -12,6 +12,19 @@ export function initPhysics(): Promise<void> {
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _quat = new THREE.Quaternion();
 
+/**
+ * Invisible guards: colliders that are only there to keep a running, jumping player in (the 3 m walls over a low
+ * railing, a shoreline fence, a wall top, a cliff railing). Create them with addBox(..., { guard: true }) (a layout
+ * marks its Box with `guard: true`). They block the player like any other collider, but the interaction occlusion
+ * ray (castRay with { throughGuards: true }) passes through them, so an interactable behind one can still be aimed
+ * at. Rapier collision groups: membership in the high 16 bits, filter in the low 16; guards are members of
+ * GROUP_GUARD only and still collide with everything.
+ */
+const GROUP_GUARD = 0x0002;
+const GUARD_GROUPS = (GROUP_GUARD << 16) | 0xffff;
+/** A ray that is a member of group 1 and tests against every group except GROUP_GUARD. */
+const RAY_THROUGH_GUARDS = (0x0001 << 16) | (0xffff & ~GROUP_GUARD);
+
 export class PhysicsWorld {
   readonly world: RAPIER.World;
   private _disposed = false;
@@ -43,13 +56,18 @@ export class PhysicsWorld {
     this.addCollider(desc);
   }
 
-  /** Adds a static box, optionally yawed about Y and (applied first) tilted about X. */
-  addBox(center: THREE.Vector3Like, halfExtents: THREE.Vector3Like, rotationY = 0, tiltX = 0): void {
+  /**
+   * Adds a static box, optionally yawed about Y and (applied first) tilted about X. `guard: true` makes it an
+   * invisible guard: it blocks the player but never occludes interaction (see GROUP_GUARD).
+   */
+  addBox(center: THREE.Vector3Like, halfExtents: THREE.Vector3Like, rotationY = 0, tiltX = 0,
+    opts: { guard?: boolean } = {}): void {
     _euler.set(tiltX, rotationY, 0, 'YXZ');
     _quat.setFromEuler(_euler);
     const desc = RAPIER.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
       .setTranslation(center.x, center.y, center.z)
       .setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w });
+    if (opts.guard) desc.setCollisionGroups(GUARD_GROUPS);
     this.addCollider(desc);
   }
 
@@ -98,8 +116,12 @@ export class PhysicsWorld {
     return hit ? fromY - hit.timeOfImpact : null;
   }
 
-  /** Casts a ray from `origin` along `dir` up to `maxDist` metres, excluding the player collider. Returns hit distance or null. */
-  castRay(origin: THREE.Vector3Like, dir: THREE.Vector3Like, maxDist: number): number | null {
+  /**
+   * Casts a ray from `origin` along `dir` up to `maxDist` metres, excluding the player collider. Returns hit distance
+   * or null. `throughGuards` ignores invisible guards (the interaction occlusion ray).
+   */
+  castRay(origin: THREE.Vector3Like, dir: THREE.Vector3Like, maxDist: number,
+    opts: { throughGuards?: boolean } = {}): number | null {
     const len = Math.hypot(dir.x, dir.y, dir.z);
     if (len < 1e-8 || maxDist <= 0) return null;
     this.syncBroadPhase();
@@ -107,7 +129,8 @@ export class PhysicsWorld {
       { x: origin.x, y: origin.y, z: origin.z },
       { x: dir.x / len, y: dir.y / len, z: dir.z / len },
     );
-    const hit = this.world.castRay(ray, maxDist, true, undefined, undefined, this.rayExclude ?? undefined);
+    const groups = opts.throughGuards ? RAY_THROUGH_GUARDS : undefined;
+    const hit = this.world.castRay(ray, maxDist, true, undefined, groups, this.rayExclude ?? undefined);
     return hit ? hit.timeOfImpact : null;
   }
 

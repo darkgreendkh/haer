@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { beforeAll, expect, test } from 'vitest';
-import { STARLAKE } from '../../../src/config';
+import { PLAYER, STARLAKE } from '../../../src/config';
+import { InteractionSystem } from '../../../src/interact/InteractionSystem';
 import { initPhysics } from '../../../src/physics/PhysicsWorld';
 import { createSky } from '../../../src/scenes/grassland/sky';
 import type { RoomBuild } from '../../../src/scenes/RoomBuild';
@@ -346,6 +347,39 @@ test('every interactable is reachable: some standing point within reach sees it 
   scene.dispose();
 });
 
+test('from the jetty, aiming at the boat hull past the invisible rail picks the boat', async () => {
+  const scene = new StarlakeScene();
+  await scene.load(makeCtx());
+  scene.scene.updateMatrixWorld(true);
+  const boat = scene.interactables.find((it) => it.prompt() === '推一下小船')!;
+  const hull = scene.scene.getObjectByName('starlake-boat-hull') as THREE.Mesh;
+  const centre = new THREE.Box3().setFromObject(hull).getCenter(new THREE.Vector3());
+
+  // Standing on the deck against the east rail, level with the hull.
+  const { jetty } = layout;
+  const x = jetty.from[0] + jetty.width / 2 - PLAYER.capsuleRadius - 0.05;
+  const ground = scene.physics.castRayDown(x, centre.z, jetty.deckY + 2)!;
+  expect(ground).toBeCloseTo(jetty.deckY, 2);
+  expect(centre.z).toBeGreaterThan(jetty.to[1]);
+  const eye = new THREE.Vector3(x, ground + PLAYER.eyeHeight, centre.z);
+
+  // The line of sight crosses the invisible rail guard, which an ordinary ray would stop at.
+  const dir = centre.clone().sub(eye);
+  const blocked = scene.physics.castRay(eye, dir, dir.length());
+  expect(blocked).not.toBeNull();
+  expect(blocked!).toBeLessThan(dir.length() - 0.5);
+
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
+  camera.position.copy(eye);
+  camera.lookAt(centre);
+  camera.updateMatrixWorld(true);
+  const prompts: Array<string | null> = [];
+  const sys = new InteractionSystem({ setPrompt: (t) => prompts.push(t) });
+  expect(sys.update(camera, scene.physics, scene.interactables, false, true)).toBe(boat);
+  expect(prompts.at(-1)).toBe('推一下小船');
+  scene.dispose();
+});
+
 test('every interactable mesh owns its material', () => {
   const { props } = makeRig();
   const itemMats = new Map<THREE.Material, number>();
@@ -389,6 +423,5 @@ test('the whole lake stays within budget after adding props', async () => {
   for (const prompt of ['点亮灯笼', '推一下小船', '打个水漂', '看看星星', '碰一下风铃']) {
     expect(scene.interactables.some((it) => it.prompt() === prompt), prompt).toBe(true);
   }
-  console.log(`starlake budget: ${drawCalls + points} draw calls, ${triangles} triangles`);
   scene.dispose();
 });

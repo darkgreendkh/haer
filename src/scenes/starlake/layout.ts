@@ -169,8 +169,12 @@ export function createStarlakeLayout(seed: number = STARLAKE.seed): StarlakeLayo
   // Colliders
   // ==========================================================================
   const colliders: Box[] = [];
-  const addBox = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => {
-    colliders.push({ center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], size: [x1 - x0, y1 - y0, z1 - z0] });
+  const addBox = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, guard = false): void => {
+    colliders.push({
+      center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2],
+      size: [x1 - x0, y1 - y0, z1 - z0],
+      ...(guard ? { guard } : {}),
+    });
   };
 
   // Boathouse, split around the doorway and its vestibule (PORTAL.vestibuleDepth behind the threshold).
@@ -186,13 +190,14 @@ export function createStarlakeLayout(seed: number = STARLAKE.seed): StarlakeLayo
   addBox(vHalfW, vHalfW + 0.2, padY, padY + PORTAL.doorHeight, doorZ, vZ1);
   addBox(-vHalfW - 0.2, vHalfW + 0.2, padY, padY + PORTAL.doorHeight, vZ1, vZ1 + 0.2);
 
-  // Jetty deck, side rails (from the deck's land end to the tip) and the rail across the tip.
+  // Jetty deck, side rails (from the deck's land end to the tip) and the rail across the tip. The rails are invisible
+  // guards: they hold the player but never hide the boat or the lanterns from interaction.
   addBox(JETTY_X - halfW, JETTY_X + halfW, deckY - 0.3, deckY, jToZ, jFromZ);
-  addBox(JETTY_X - halfW - RAIL_T, JETTY_X - halfW, deckY - 1, deckY + RAIL_H, jToZ - RAIL_T, jFromZ);
-  addBox(JETTY_X + halfW, JETTY_X + halfW + RAIL_T, deckY - 1, deckY + RAIL_H, jToZ - RAIL_T, jFromZ);
-  addBox(JETTY_X - halfW - RAIL_T, JETTY_X + halfW + RAIL_T, deckY - 1, deckY + RAIL_H, jToZ - RAIL_T, jToZ);
+  addBox(JETTY_X - halfW - RAIL_T, JETTY_X - halfW, deckY - 1, deckY + RAIL_H, jToZ - RAIL_T, jFromZ, true);
+  addBox(JETTY_X + halfW, JETTY_X + halfW + RAIL_T, deckY - 1, deckY + RAIL_H, jToZ - RAIL_T, jFromZ, true);
+  addBox(JETTY_X - halfW - RAIL_T, JETTY_X + halfW + RAIL_T, deckY - 1, deckY + RAIL_H, jToZ - RAIL_T, jToZ, true);
 
-  // Invisible shoreline fence: a ring of chords just outside the shoreline, cut open between the jetty rails.
+  // Invisible shoreline fence (guards): a ring of chords just outside the shoreline, cut open between the jetty rails.
   const fencePoint = (a: number): [number, number] => {
     const r = shoreRadiusAt(a) + FENCE_OFFSET;
     return [r * Math.cos(a), r * Math.sin(a)];
@@ -219,6 +224,7 @@ export function createStarlakeLayout(seed: number = STARLAKE.seed): StarlakeLayo
       center: [(ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2],
       size: [len + ep + eq, y1 - y0, FENCE_T],
       rotY: Math.atan2(-dz, dx),
+      guard: true,
     });
   };
   const gapX0 = JETTY_X - halfW;

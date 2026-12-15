@@ -180,6 +180,7 @@ export abstract class WorldScene implements GameScene {
         { x: c.size[0] / 2, y: c.size[1] / 2, z: c.size[2] / 2 },
         c.rotY ?? 0,
         c.tiltX ?? 0,
+        { guard: c.guard },
       );
     }
   }

@@ -107,3 +107,15 @@ test('castRay hits a box in an arbitrary direction and excludes the player colli
   expect(pw.castRay({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }, 5)).toBeCloseTo(1.9, 2);
   pw.dispose();
 });
+
+test('guard boxes stop ordinary rays and down rays; only throughGuards rays pass them', () => {
+  const physics = new PhysicsWorld();
+  physics.addBox({ x: 0, y: 0, z: -2 }, { x: 1, y: 1, z: 0.1 }, 0, 0, { guard: true });
+  physics.addBox({ x: 0, y: 0, z: -5 }, { x: 1, y: 1, z: 0.1 });
+  const origin = { x: 0, y: 0, z: 0 };
+  const dir = { x: 0, y: 0, z: -1 };
+  expect(physics.castRay(origin, dir, 10)).toBeCloseTo(1.9, 3);
+  expect(physics.castRay(origin, dir, 10, { throughGuards: true })).toBeCloseTo(4.9, 3);
+  expect(physics.castRayDown(0, -2, 10)).toBeCloseTo(1, 3);
+  physics.dispose();
+});

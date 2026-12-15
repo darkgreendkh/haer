@@ -126,3 +126,21 @@ test('items whose prompt is null are skipped', () => {
   expect(B.calls).toBe(1);
   physics.dispose();
 });
+
+test('an invisible guard collider does not occlude an item behind it, but a normal collider does', () => {
+  const sys = new InteractionSystem({ setPrompt: () => {} });
+  const camera = makeCamera();
+  const A = makeItem(-1.5, '翻开书');
+
+  const guarded = new PhysicsWorld();
+  guarded.addBox({ x: 0, y: 0, z: -1 }, { x: 1, y: 1, z: 0.05 }, 0, 0, { guard: true });
+  expect(sys.update(camera, guarded, [A], true, true)).toBe(A);
+  expect(A.calls).toBe(1);
+  guarded.dispose();
+
+  const walled = new PhysicsWorld();
+  walled.addBox({ x: 0, y: 0, z: -1 }, { x: 1, y: 1, z: 0.05 });
+  expect(sys.update(camera, walled, [A], true, true)).toBeNull();
+  expect(A.calls).toBe(1);
+  walled.dispose();
+});

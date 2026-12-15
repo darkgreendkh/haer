@@ -62,7 +62,8 @@ export class InteractionSystem {
     }
 
     if (bestItem !== null && physics !== null) {
-      const occ = physics.castRay(this.raycaster.ray.origin, this.raycaster.ray.direction, bestDist);
+      // Invisible guards (railings, fences) keep the player in but never hide what is behind them.
+      const occ = physics.castRay(this.raycaster.ray.origin, this.raycaster.ray.direction, bestDist, { throughGuards: true });
       if (occ !== null && occ < bestDist - INTERACT.occlusionSlack) {
         bestItem = null;
         bestPrompt = null;

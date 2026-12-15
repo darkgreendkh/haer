@@ -50,8 +50,12 @@ const BOAT_READY = 0.5;
 /** While it moves faster than this (m/s) the bow leaves a ripple every BOAT_RIPPLE_EVERY seconds. */
 const BOAT_MOVING = 0.2;
 const BOAT_RIPPLE_EVERY = 0.6;
-/** Moored this far beyond the jetty tip (boat centre; the hull is about 3.3 m long). */
-const BOAT_OFF_TIP = 2.4;
+/**
+ * Moored alongside the jetty's east side near the tip, bow toward the lake: hull centre this far out from the deck
+ * edge and this far in from the tip (the hull is 1.2 m wide and about 3.3 m long), within reach of the deck.
+ */
+const BOAT_ALONGSIDE = 0.8;
+const BOAT_FROM_TIP = 1.6;
 
 const STONES = 3;
 /** Seconds a skipping stone takes to slide on and sink after its last bounce. */
@@ -163,12 +167,12 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
   });
 
   // ==========================================================================
-  // The boat: moored off the jetty tip, tied to a cleat on the deck
+  // The boat: moored alongside the jetty near its tip, tied to a cleat on the deck
   // ==========================================================================
   const boat = new THREE.Group();
   boat.name = 'starlake-boat';
-  const mooring = new THREE.Vector3(jx, waterY - 0.02, jToZ - BOAT_OFF_TIP);
-  const cleatAt = new THREE.Vector3(jx + 0.65, deckY, jToZ + 0.3);
+  const mooring = new THREE.Vector3(jx + halfW + BOAT_ALONGSIDE, waterY - 0.02, jToZ + BOAT_FROM_TIP);
+  const cleatAt = new THREE.Vector3(jx + 0.75, deckY, mooring.z + 1.7);
   const cleat = new PieceCollector()
     .box(0.32, 0.06, 0.1, COLORS.iron, cleatAt.x, deckY + 0.1, cleatAt.z)
     .box(0.05, 0.08, 0.05, COLORS.iron, cleatAt.x - 0.08, deckY + 0.04, cleatAt.z)

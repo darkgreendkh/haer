@@ -247,10 +247,12 @@ export function createSeasideLayout(seed: number = SEASIDE.seed): SeasideLayout 
     x0: number, x1: number,
     y0: number, y1: number,
     z0: number, z1: number,
+    guard = false,
   ) => {
     colliders.push({
       center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2],
       size: [x1 - x0, y1 - y0, z1 - z0],
+      ...(guard ? { guard } : {}),
     });
   };
 
@@ -289,16 +291,17 @@ export function createSeasideLayout(seed: number = SEASIDE.seed): SeasideLayout 
     }
   }
 
-  // Invisible 3 m guard railings along quay edge & pier edges (no player can jump into the sea)
+  // Invisible 3 m guard railings along quay edge & pier edges (no player can jump into the sea); guards never
+  // occlude interaction.
   const GUARD_TOP = QUAY_Y + 3.0;
   const GUARD_T = 0.4;
   // Quay south edge west & east of pier
-  addBox(-26.8, -PIER_HALF_W, QUAY_Y, GUARD_TOP, QUAY_EDGE_Z - GUARD_T, QUAY_EDGE_Z);
-  addBox(PIER_HALF_W, 26.8, QUAY_Y, GUARD_TOP, QUAY_EDGE_Z - GUARD_T, QUAY_EDGE_Z);
+  addBox(-26.8, -PIER_HALF_W, QUAY_Y, GUARD_TOP, QUAY_EDGE_Z - GUARD_T, QUAY_EDGE_Z, true);
+  addBox(PIER_HALF_W, 26.8, QUAY_Y, GUARD_TOP, QUAY_EDGE_Z - GUARD_T, QUAY_EDGE_Z, true);
   // Pier west, east, and south tip guards
-  addBox(-PIER_HALF_W - GUARD_T, -PIER_HALF_W, QUAY_Y, GUARD_TOP, PIER_TIP_Z - GUARD_T, QUAY_EDGE_Z);
-  addBox(PIER_HALF_W, PIER_HALF_W + GUARD_T, QUAY_Y, GUARD_TOP, PIER_TIP_Z - GUARD_T, QUAY_EDGE_Z);
-  addBox(-PIER_HALF_W - GUARD_T, PIER_HALF_W + GUARD_T, QUAY_Y, GUARD_TOP, PIER_TIP_Z - GUARD_T, PIER_TIP_Z);
+  addBox(-PIER_HALF_W - GUARD_T, -PIER_HALF_W, QUAY_Y, GUARD_TOP, PIER_TIP_Z - GUARD_T, QUAY_EDGE_Z, true);
+  addBox(PIER_HALF_W, PIER_HALF_W + GUARD_T, QUAY_Y, GUARD_TOP, PIER_TIP_Z - GUARD_T, QUAY_EDGE_Z, true);
+  addBox(-PIER_HALF_W - GUARD_T, PIER_HALF_W + GUARD_T, QUAY_Y, GUARD_TOP, PIER_TIP_Z - GUARD_T, PIER_TIP_Z, true);
 
   // Invisible side & north cliff containment walls so the player stays inside the town cove
   addBox(-26.8, -25.8, 0, 18, QUAY_EDGE_Z, 30);

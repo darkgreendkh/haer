@@ -339,7 +339,7 @@ export function buildSeasideVista(layout: SeasideLayout, seed: number): THREE.Gr
 
 /** Adds all static layout box colliders + boundary wall to `physics`. */
 export function populateSeasideColliders(layout: SeasideLayout, physics: {
-  addBox(c: THREE.Vector3Like, h: THREE.Vector3Like, rotY?: number, tiltX?: number): void;
+  addBox(c: THREE.Vector3Like, h: THREE.Vector3Like, rotY?: number, tiltX?: number, opts?: { guard?: boolean }): void;
   addBoundaryWall(radius: number, height: number, segments?: number): void;
 }): void {
   for (const box of layout.colliders) {
@@ -348,6 +348,7 @@ export function populateSeasideColliders(layout: SeasideLayout, physics: {
       { x: box.size[0] / 2, y: box.size[1] / 2, z: box.size[2] / 2 },
       box.rotY ?? 0,
       box.tiltX ?? 0,
+      { guard: box.guard },
     );
   }
 
