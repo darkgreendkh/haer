@@ -10,6 +10,7 @@ import { addHeightfield } from '../world/terrain';
 import { createFireflies } from './fireflies';
 import { createLake } from './lake';
 import { FOG_FAR, FOG_NEAR, createStarlakeLayout } from './layout';
+import { buildStarlakeClutter, createStarlakeProps } from './props';
 import {
   TERRAIN_SAMPLES,
   TERRAIN_SIZE,
@@ -95,7 +96,17 @@ export class StarlakeScene extends WorldScene {
     this.onDispose(() => flies.dispose());
     await ctx.yieldFrame();
 
-    // Stage 10: physics
+    // Stage 10: interactables (lanterns, boat, skipping stones, telescope, wind chime)
+    this.addBuild(createStarlakeProps(layout, { sky: sky.uniforms, lake, ripples }));
+    await ctx.yieldFrame();
+
+    // Stage 11: clutter by the boathouse
+    const clutter = buildStarlakeClutter(layout);
+    this.scene.add(clutter.mesh);
+    this.addColliders(clutter.colliders);
+    await ctx.yieldFrame();
+
+    // Stage 12: physics
     addHeightfield(physics, layout.landHeightAt, TERRAIN_SIZE, TERRAIN_SAMPLES);
     this.addColliders(layout.colliders);
     this.addColliders(pines.colliders);
@@ -103,7 +114,7 @@ export class StarlakeScene extends WorldScene {
     physics.addBoundaryWall(STARLAKE.playableHalf + 3, 40);
     await ctx.yieldFrame();
 
-    // Stage 11: the return door; the hall's warm light spills onto the night shore while it is open
+    // Stage 13: the return door; the hall's warm light spills onto the night shore while it is open
     this.addReturnDoor({ anchor: layout.returnDoor, gemColor: GEM_COLOR, spill: { color: 0xffd9a0, maxIntensity: 2.5 } });
   }
 }

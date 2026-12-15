@@ -16,6 +16,14 @@ const DEEP_COLOR = new THREE.Color(0x0c1426);
  * cutting the crisp disc into hard-edged pieces.
  */
 export const MOON_GLINT = { width: 0.05, gain: 1.2 };
+/** Lantern reflections the lake can draw at once (setGlint slots 0..3). */
+export const LANTERN_GLINTS = 4;
+/**
+ * A lit lantern's reflection: a tall streak (angular Gaussian, narrow across and long up and down the view, as rippled
+ * water stretches a lamp's image), wavering sideways with time; its core (warm colour x gain, linear luminance about
+ * 1.05) clears the bloom threshold like the lantern itself.
+ */
+const LANTERN_GLINT = { color: 0xffc27a, gain: 1.7, across: 0.035, up: 0.35, waver: 0.012 };
 
 const VERT = /* glsl */ `
 varying vec3 vWorldPos;
@@ -38,6 +46,10 @@ uniform vec3 uTreeColor;
 uniform vec3 uDeep;
 uniform float uGlintWidth;
 uniform float uGlintGain;
+#define LANTERN_GLINTS ${LANTERN_GLINTS}
+uniform vec4 uLanterns[ LANTERN_GLINTS ];
+uniform vec3 uLanternGlow;
+uniform vec3 uLanternShape;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform sampler2D uPaper;
@@ -86,8 +98,8 @@ void main() {
   R.y = max( R.y, 0.002 );
   R = normalize( R );
 
-  // The sky wash and the stars mirrored; the moon is added below as its own soft glint.
-  vec3 refl = skyWash( R ) + skyStars( R );
+  // The sky wash, the stars and a passing meteor mirrored; the moon is added below as its own soft glint.
+  vec3 refl = skyWash( R ) + skyStars( R ) + skyMeteor( R );
   float tree = 0.0;
 
   // The treeline mirrored: follow R to the treeline cylinder and compare with its top edge there.
@@ -115,6 +127,22 @@ void main() {
   float moonAng = acos( clamp( dot( R, uSunDir ), -1.0, 1.0 ) ) / uGlintWidth;
   col += uSunGlow * uGlintGain * exp( -moonAng * moonAng ) * skyFade( uSunDir ) * ( 1.0 - tree );
 
+  // Lit lanterns mirrored, also after the Fresnel mix so they stay bright: where R points at a lantern (x, y, z; w =
+  // intensity), a streak narrow across (azimuth) and long up and down (elevation), wavering sideways.
+  vec2 rFlat = R.xz / max( length( R.xz ), 1e-4 );
+  for ( int i = 0; i < LANTERN_GLINTS; i++ ) {
+    vec4 lantern = uLanterns[ i ];
+    if ( lantern.w <= 0.0 ) continue;
+    vec3 L = normalize( lantern.xyz - vWorldPos );
+    vec2 lFlat = L.xz / max( length( L.xz ), 1e-4 );
+    if ( dot( rFlat, lFlat ) <= 0.0 ) continue;
+    float across = rFlat.x * lFlat.y - rFlat.y * lFlat.x
+      + uLanternShape.z * sin( uTime * 1.7 + ( vWorldPos.x + vWorldPos.z ) * 2.3 + float( i ) * 1.9 );
+    float up = R.y - L.y;
+    col += uLanternGlow * lantern.w
+      * exp( -across * across / ( uLanternShape.x * uLanternShape.x ) - up * up / ( uLanternShape.y * uLanternShape.y ) );
+  }
+
   float paper = texture2D( uPaper, gl_FragCoord.xy / 256.0 ).r;
   col *= 1.0 + ( paper - 0.5 ) * 2.0 * uPaperStrength;
   col = mix( col, uHorizon, smoothstep( uFogNear, uFogFar, distance( cameraPosition, vWorldPos ) ) );
@@ -129,11 +157,17 @@ void main() {
 /**
  * Mirror-calm lake at layout.waterY: reflect(view, normal) looks up the shared sky (so the wash and the stars appear
  * in the water, and the moon as a soft, bright glint around its mirror direction), reflected directions below the treeline's edge take the treeline colour, ripples and fine noise
- * bend the normal, Fresnel 0.6-0.95 over deep water. Near shore scenery is not reflected (no extra render pass).
- * Shares the sky's uniform objects (uTime included) and the ripple rings' uniforms.
+ * bend the normal, Fresnel 0.6-0.95 over deep water. Near shore scenery is not reflected (no extra render pass), but
+ * up to LANTERN_GLINTS lit lanterns are, as wavering streaks (setGlint). Shares the sky's uniform objects (uTime and
+ * the meteor included) and the ripple rings' uniforms.
  */
-export function createLake(layout: StarlakeLayout, sky: SkyUniforms, ripples: RippleRings):
-  { mesh: THREE.Mesh; update(elapsed: number): void; dispose(): void } {
+export function createLake(layout: StarlakeLayout, sky: SkyUniforms, ripples: RippleRings): {
+  mesh: THREE.Mesh;
+  update(elapsed: number): void;
+  /** Lantern glint `i` (0..LANTERN_GLINTS-1) at world `pos`; intensity 0 = unlit (no streak). */
+  setGlint(i: number, pos: THREE.Vector3, intensity: number): void;
+  dispose(): void;
+} {
   const geo = new THREE.CircleGeometry(LAKE_DISC_RADIUS, 96);
   geo.rotateX(-Math.PI / 2);
   const { treeline } = layout;
@@ -148,6 +182,9 @@ export function createLake(layout: StarlakeLayout, sky: SkyUniforms, ripples: Ri
       uDeep: { value: DEEP_COLOR },
       uGlintWidth: { value: MOON_GLINT.width },
       uGlintGain: { value: MOON_GLINT.gain },
+      uLanterns: { value: Array.from({ length: LANTERN_GLINTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+      uLanternGlow: { value: new THREE.Color(LANTERN_GLINT.color).multiplyScalar(LANTERN_GLINT.gain) },
+      uLanternShape: { value: new THREE.Vector3(LANTERN_GLINT.across, LANTERN_GLINT.up, LANTERN_GLINT.waver) },
       uFogNear: { value: FOG_NEAR },
       uFogFar: { value: FOG_FAR },
       uPaper: styleUniforms.uPaper,
@@ -168,6 +205,12 @@ export function createLake(layout: StarlakeLayout, sky: SkyUniforms, ripples: Ri
     mesh,
     update(elapsed: number) {
       ripples.update(elapsed);
+    },
+    setGlint(i: number, pos: THREE.Vector3, intensity: number) {
+      if (!Number.isInteger(i) || i < 0 || i >= LANTERN_GLINTS) {
+        throw new RangeError(`lake glint ${i}: the lake has slots 0..${LANTERN_GLINTS - 1}`);
+      }
+      (mat.uniforms.uLanterns.value as THREE.Vector4[])[i].set(pos.x, pos.y, pos.z, Math.max(0, intensity));
     },
     dispose() {
       geo.dispose();

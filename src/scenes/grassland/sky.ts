@@ -46,7 +46,7 @@ const GRASSLAND_SKY: SkyOptions = {
 
 /**
  * GLSL: the sky uniforms plus `vec3 skyColor( vec3 dir )` for a unit direction (no paper grain, no tone mapping),
- * the sum of `skyWash`, `skyGlow` (sun halo or moon disc) and `skyStars`, which other shaders (a lake's
+ * the sum of `skyWash`, `skyGlow` (sun halo or moon disc), `skyStars` and `skyMeteor`, which other shaders (a lake's
  * reflection) may also use on their own. They include it and share the sky's uniforms.
  */
 export const SKY_GLSL = /* glsl */ `
@@ -58,6 +58,7 @@ uniform float uTime;
 uniform float uDiscRadius;
 uniform float uStars;
 uniform float uWash;
+uniform vec4 uMeteor;
 
 float hash3( vec3 p ) {
   p = fract( p * 0.3183099 + 0.1 );
@@ -133,8 +134,41 @@ vec3 skyStars( vec3 dir ) {
   return vec3( 1.0, 0.96, 0.88 ) * ( 2.4 * lit * core * twinkle * skyFade( dir ) );
 }
 
+/**
+ * A shooting star (zero unless uMeteor.w > 0): its head crosses the patch of sky at azimuth atan2(z, x) = uMeteor.x,
+ * elevation uMeteor.y, falling diagonally over METEOR_ARC radians as the progress uMeteor.z runs 0..1, with a thin
+ * tapering tail behind it. Head and tail core are far above the bloom threshold; it fades in and out with progress.
+ */
+vec3 skyMeteor( vec3 dir ) {
+  if ( uMeteor.w <= 0.0 ) return vec3( 0.0 );
+  const float METEOR_ARC = 0.5;
+  const float METEOR_TAIL = 0.13;
+  const float METEOR_WIDTH = 0.0035;
+  float ca = cos( uMeteor.x );
+  float sa = sin( uMeteor.x );
+  float ce = cos( uMeteor.y );
+  float se = sin( uMeteor.y );
+  vec3 centre = vec3( ce * ca, se, ce * sa );
+  vec3 east = vec3( -sa, 0.0, ca );
+  vec3 up = vec3( -se * ca, ce, -se * sa );
+  vec3 fall = normalize( east * 0.8 - up * 0.6 );
+  vec3 head = normalize( centre + fall * ( uMeteor.z - 0.5 ) * METEOR_ARC );
+  if ( dot( dir, head ) < 0.95 ) return vec3( 0.0 );
+  vec3 motion = normalize( fall - head * dot( fall, head ) );
+  vec3 side = cross( head, motion );
+  float along = dot( dir, motion );
+  float across = dot( dir, side );
+  // Tail: behind the head (along < 0), fading and narrowing toward its end.
+  float taper = clamp( 1.0 + along / METEOR_TAIL, 0.0, 1.0 ) * step( along, 0.0 );
+  float w = METEOR_WIDTH * ( 0.35 + 0.65 * taper );
+  float tail = taper * exp( -( across * across ) / ( w * w ) );
+  float glow = exp( -( along * along + across * across ) / ( 2.0 * METEOR_WIDTH * METEOR_WIDTH ) );
+  float life = sin( clamp( uMeteor.z, 0.0, 1.0 ) * 3.14159265 );
+  return vec3( 0.92, 0.96, 1.0 ) * ( 2.2 * tail + 3.0 * glow ) * life * skyFade( dir );
+}
+
 vec3 skyColor( vec3 dir ) {
-  return skyWash( dir ) + skyGlow( dir ) + skyStars( dir );
+  return skyWash( dir ) + skyGlow( dir ) + skyStars( dir ) + skyMeteor( dir );
 }
 `;
 
@@ -182,6 +216,8 @@ export function createSky(opts?: Partial<SkyOptions>): { mesh: THREE.Mesh; unifo
     uDiscRadius: { value: o.discRadius },
     uStars: { value: o.stars },
     uWash: { value: o.wash },
+    /** Shooting star: (azimuth atan2(z, x), elevation, progress 0..1, active 0/1); inactive in every sky by default. */
+    uMeteor: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   const material = new THREE.ShaderMaterial({
     uniforms: {

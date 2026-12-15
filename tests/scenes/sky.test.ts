@@ -52,3 +52,17 @@ test('SKY_GLSL defines skyColor', () => {
   expect(frag).toContain('#include <tonemapping_fragment>');
   expect(SKY_GLSL).not.toContain('uPaper');
 });
+
+test('every sky has a meteor uniform, inactive by default, drawn by skyColor', () => {
+  const day = createSky();
+  const meteor = day.uniforms.uMeteor.value as THREE.Vector4;
+  expect(meteor.toArray()).toEqual([0, 0, 0, 0]);
+  expect((day.mesh.material as THREE.ShaderMaterial).uniforms.uMeteor).toBe(day.uniforms.uMeteor);
+  expect(SKY_GLSL).toContain('uniform vec4 uMeteor;');
+  expect(SKY_GLSL).toContain('vec3 skyMeteor( vec3 dir )');
+  // Inactive meteors add exactly nothing, so the grassland and seaside skies are unchanged.
+  expect(SKY_GLSL).toMatch(/if \( uMeteor\.w <= 0\.0 \) return vec3\( 0\.0 \);/);
+  expect(SKY_GLSL).toContain('skyWash( dir ) + skyGlow( dir ) + skyStars( dir ) + skyMeteor( dir )');
+  // Separate skies get separate meteors.
+  expect(createSky().uniforms.uMeteor).not.toBe(day.uniforms.uMeteor);
+});
