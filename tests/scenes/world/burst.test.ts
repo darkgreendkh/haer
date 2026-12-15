@@ -70,6 +70,38 @@ test('particles fall under gravity and are all gone after their life', () => {
   b.dispose();
 });
 
+test('with drag the particles are carried along by the wind; without it the wind is ignored', () => {
+  const mean = (b: ParticleBurst, axis: 0 | 1 | 2) => {
+    const pos = b.points.geometry.getAttribute('position');
+    const alpha = b.points.geometry.getAttribute('aAlpha');
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < alpha.count; i++) {
+      if (alpha.getX(i) <= 0) continue;
+      sum += [pos.getX(i), pos.getY(i), pos.getZ(i)][axis];
+      n++;
+    }
+    return sum / n;
+  };
+  const windy = new ParticleBurst({ ...opts, gravity: -3, life: 2.5, drag: 1.5 });
+  const still = new ParticleBurst({ ...opts, gravity: -3, life: 2.5 });
+  for (const b of [windy, still]) {
+    b.wind.set(4, 0, 0);
+    b.emit(new THREE.Vector3(0, 5, 0), 40, 1, 0.2);
+  }
+  step(windy, 1.5);
+  step(still, 1.5);
+  // Relaxing toward 4 m/s at 1.5/s covers about 4 (t - (1 - e^-kt) / k) = 3.4 m in 1.5 s.
+  expect(mean(windy, 0)).toBeGreaterThan(2.5);
+  expect(mean(windy, 0)).toBeLessThan(4.5);
+  expect(Math.abs(mean(still, 0))).toBeLessThan(0.5);
+  // Drag also caps the fall near g / k = 2 m/s: it falls much less than free fall (3 x 1.5^2 / 2 = 3.4 m).
+  expect(5 - mean(windy, 1)).toBeLessThan(2.4);
+  expect(5 - mean(still, 1)).toBeGreaterThan(2.8);
+  windy.dispose();
+  still.dispose();
+});
+
 test('a burst is one Points draw call whose shader ends with tonemapping and colour space', () => {
   const b = new ParticleBurst(opts);
   expect(b.points).toBeInstanceOf(THREE.Points);

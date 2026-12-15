@@ -9,6 +9,9 @@ const GUST_FALL = 1.0;
 const BASE_STRENGTH = 1;
 const PEAK_STRENGTH = 3;
 
+/** Horizontal direction the mountain wind blows toward (east-south-east), as the drifting snow's shader blows it. */
+export const WIND_DIR = new THREE.Vector3(0.88, 0, -0.46).normalize();
+
 export interface Wind {
   readonly strength: { value: number };    // 1 calm .. 3 in a gust; shared by drift and flags
   gust(seconds: number): void;             // restarts the gust; never stacks

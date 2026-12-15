@@ -47,11 +47,19 @@ export interface ParticleBurstOptions {
   /** Seconds each particle lives; it fades out over that time. */
   life: number;
   seed: number;
+  /**
+   * Air drag, 1/s (default 0: none). With drag every particle's velocity relaxes toward `wind` at this rate, so the
+   * swarm is carried along by the wind and falls no faster than gravity / drag.
+   */
+  drag?: number;
 }
 
 /** Pooled one-shot particles under gravity; one Points draw call, fades over `life`. */
 export class ParticleBurst {
   readonly points: THREE.Points;
+  /** Air velocity (m/s) the particles are carried toward when `drag` is set; set it each frame as the wind changes. */
+  readonly wind = new THREE.Vector3();
+  private readonly drag: number;
   private readonly capacity: number;
   private readonly gravity: number;
   private readonly life: number;
@@ -74,6 +82,7 @@ export class ParticleBurst {
     this.capacity = opts.capacity;
     this.gravity = opts.gravity;
     this.life = opts.life;
+    this.drag = opts.drag ?? 0;
     this.defaultColor = new THREE.Color(opts.color);
     this.rng = mulberry32(opts.seed);
     const n = opts.capacity;
@@ -147,6 +156,11 @@ export class ParticleBurst {
   update(dt: number): void {
     if (this.live === 0) return;
     const g = this.gravity;
+    // Exact exponential relaxation toward the wind over dt (stable for any dt).
+    const k = this.drag > 0 ? 1 - Math.exp(-this.drag * dt) : 0;
+    const wx = this.wind.x;
+    const wy = this.wind.y;
+    const wz = this.wind.z;
     for (let i = 0; i < this.capacity; i++) {
       if (!(this.age[i] < this.life)) continue;
       this.age[i] += dt;
@@ -158,6 +172,11 @@ export class ParticleBurst {
       }
       const j = i * 3;
       this.vel[j + 1] += g * dt;
+      if (k > 0) {
+        this.vel[j] += (wx - this.vel[j]) * k;
+        this.vel[j + 1] += (wy - this.vel[j + 1]) * k;
+        this.vel[j + 2] += (wz - this.vel[j + 2]) * k;
+      }
       this.pos[j] += this.vel[j] * dt;
       this.pos[j + 1] += this.vel[j + 1] * dt;
       this.pos[j + 2] += this.vel[j + 2] * dt;

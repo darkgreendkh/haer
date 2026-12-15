@@ -10,6 +10,7 @@ import { addHeightfield } from '../world/terrain';
 import { createCloudSea } from './cloudsea';
 import { createFootprints } from './footprints';
 import { FOG_FAR, FOG_NEAR, SUN_DIR, createSnowpeakLayout } from './layout';
+import { buildSnowpeakClutter, createSnowpeakProps } from './props';
 import {
   TERRAIN_SAMPLES,
   TERRAIN_SIZE,
@@ -27,7 +28,10 @@ const SUN_GLOW = new THREE.Color(0xfff4de);
 
 const GEM_COLOR = WORLD_DIAL.find((w) => w.id === 'snowpeak')!.color;
 
-/** 雪山山顶: a wide snowy ridge above a sea of clouds, a stone hut with the return door, prayer flags, drifting snow and footprints. */
+/**
+ * 雪山山顶: a wide snowy ridge above a sea of clouds, a stone hut with the return door, prayer flags, drifting snow,
+ * footprints and seven interactables (props.ts).
+ */
 export class SnowpeakScene extends WorldScene {
   readonly id = 'snowpeak';
   readonly wind: Wind = createWind();
@@ -123,16 +127,26 @@ export class SnowpeakScene extends WorldScene {
     this.onDispose(() => footprints.dispose());
     await ctx.yieldFrame();
 
-    // Stage 13: terrain heightfield
+    // Stage 13: interactables — bell, snowman, ice axe, cairn, lantern, snowy pine and sled (one shared snow burst)
+    this.addBuild(createSnowpeakProps(layout, this.wind));
+    await ctx.yieldFrame();
+
+    // Stage 14: clutter that does nothing — woodpile, shovel, crate, signpost, loose stones
+    const clutter = buildSnowpeakClutter(layout);
+    this.scene.add(clutter.mesh);
+    this.addColliders(clutter.colliders);
+    await ctx.yieldFrame();
+
+    // Stage 15: terrain heightfield
     addHeightfield(physics, layout.landHeightAt, TERRAIN_SIZE, TERRAIN_SAMPLES);
     await ctx.yieldFrame();
 
-    // Stage 14: structure, rock and cliff-railing colliders; the railings and the boundary wall are invisible guards
+    // Stage 16: structure, rock and cliff-railing colliders; the railings and the boundary wall are invisible guards
     this.addColliders(layout.colliders);
     physics.addBoundaryWall(100, 100, 64, { guard: true });
     await ctx.yieldFrame();
 
-    // Stage 15: return door in the hut's south wall
+    // Stage 17: return door in the hut's south wall
     this.addReturnDoor({ anchor: layout.returnDoor, gemColor: GEM_COLOR });
   }
 }
