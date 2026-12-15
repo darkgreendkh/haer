@@ -243,3 +243,45 @@ test('entering asks for the interior to be preloaded', async () => {
   expect(preloaded).toEqual(['interior']);
   scene.dispose();
 });
+
+test('feet seen through the open magic door (a remote update) neither splash nor block the greenhouse door', async () => {
+  const scene = new RaingardenScene();
+  await scene.load(makeCtx());
+  const water = findMesh(scene.scene, 'raingarden-water');
+  const rings = (water.material as THREE.ShaderMaterial).uniforms.uRipples.value as THREE.Vector4[];
+  const live = () => rings.filter((r) => r.w > 0 || r.z > 0).length;
+  const puddle = [...layout.puddles].sort((a, b) => b.radius - a.radius)[0];
+  const [px, pz] = puddle.center;
+  const feet = new THREE.Vector3();
+  const walk = (remote: boolean, elapsed: number): number => {
+    for (let i = 0; i < 120; i++) {
+      const a = i * 0.25;
+      feet.set(px + 0.4 * Math.cos(a), layout.heightAt(px, pz), pz + 0.4 * Math.sin(a));
+      elapsed += DT;
+      scene.update({ dt: DT, elapsed, player: feet, camera, ...(remote ? { remote: true } : {}) });
+    }
+    return elapsed;
+  };
+  let elapsed = walk(true, 10);
+  expect(live()).toBe(0);
+  elapsed = walk(false, elapsed);
+  expect(live()).toBeGreaterThan(0);
+
+  // Open the greenhouse door with the real player away, then a remote player stands in its doorway.
+  const door = scene.interactables.find((it) => it.prompt() === '推开温室门')!;
+  const [gx, gy, gz] = layout.greenhouse.door.position;
+  feet.set(gx, gy, gz - 3);
+  scene.update({ dt: DT, elapsed, player: feet, camera });
+  door.interact();
+  for (let i = 0; i < 120; i++) {
+    elapsed += DT;
+    scene.update({ dt: DT, elapsed, player: feet, camera });
+  }
+  expect(door.prompt()).toBe('关上温室门');
+  feet.set(gx, gy, gz);
+  scene.update({ dt: DT, elapsed: elapsed + DT, player: feet, camera, remote: true });
+  expect(door.prompt()).toBe('关上温室门');
+  scene.update({ dt: DT, elapsed: elapsed + 2 * DT, player: feet, camera });
+  expect(door.prompt()).toBeNull();
+  scene.dispose();
+});

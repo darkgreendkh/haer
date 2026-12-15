@@ -93,7 +93,7 @@ function glowPoints(name: string, positions: Float32Array, seeds: Float32Array, 
  */
 export function createFireflies(layout: StarlakeLayout, seed: number): {
   fireflies: THREE.Points; motes: THREE.Points;
-  update(dt: number, elapsed: number, player: THREE.Vector3): void;
+  update(dt: number, elapsed: number, player: THREE.Vector3 | null): void;
   positionOf(i: number, out: THREE.Vector3): THREE.Vector3;
   homeOf(i: number, out: THREE.Vector3): THREE.Vector3;
   dispose(): void } {

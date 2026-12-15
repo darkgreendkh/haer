@@ -101,7 +101,8 @@ export class RaingardenScene extends WorldScene {
 
     // Stage 11: the greenhouse and its door
     const greenhouse = createGreenhouse(layout, physics);
-    this.onUpdate((frame) => greenhouse.setPlayer(frame.player));
+    // A remote frame's player is the other side's, mapped through the portal: not here, so no door clearance.
+    this.onUpdate((frame) => { if (!frame.remote) greenhouse.setPlayer(frame.player); });
     this.addBuild(greenhouse);
     await ctx.yieldFrame();
 
@@ -118,7 +119,7 @@ export class RaingardenScene extends WorldScene {
     this.scene.add(water.group);
     this.onUpdate((frame) => {
       water.update(frame.elapsed);
-      splashes.update(frame.dt, frame.player);
+      if (!frame.remote) splashes.update(frame.dt, frame.player);
     });
     this.onDispose(() => water.dispose());
     await ctx.yieldFrame();

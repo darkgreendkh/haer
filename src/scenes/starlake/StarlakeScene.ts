@@ -92,7 +92,8 @@ export class StarlakeScene extends WorldScene {
     // Stage 9: fireflies and motes
     const flies = createFireflies(layout, STARLAKE.seed);
     this.scene.add(flies.fireflies, flies.motes);
-    this.onUpdate((frame) => flies.update(frame.dt, frame.elapsed, frame.player));
+    // Remote frames keep them wandering but scatter nothing: that player is not in this world.
+    this.onUpdate((frame) => flies.update(frame.dt, frame.elapsed, frame.remote ? null : frame.player));
     this.onDispose(() => flies.dispose());
     await ctx.yieldFrame();
 

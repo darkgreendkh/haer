@@ -236,3 +236,22 @@ test('entering asks for the interior to be preloaded', async () => {
   expect(preloaded).toEqual(['interior']);
   scene.dispose();
 });
+
+test('a player seen through the open magic door (a remote update) scatters no fireflies', async () => {
+  const positions = async (remote: boolean): Promise<number[]> => {
+    const scene = new StarlakeScene();
+    await scene.load(makeCtx());
+    const flies = scene.scene.getObjectByName('starlake-fireflies') as THREE.Points;
+    const [mx, mz] = layout.meadow.center;
+    const feet = remote ? new THREE.Vector3(mx, layout.heightAt(mx, mz), mz) : new THREE.Vector3(0, 0, 400);
+    const dt = 1 / 60;
+    for (let i = 1; i <= 30; i++) {
+      scene.update({ dt, elapsed: i * dt, player: feet, camera, ...(remote ? { remote: true } : {}) });
+    }
+    const out = Array.from(flies.geometry.getAttribute('position').array as Float32Array);
+    scene.dispose();
+    return out;
+  };
+  // Remote feet in the middle of the meadow leave the fireflies exactly where they wander with nobody near.
+  expect(await positions(true)).toEqual(await positions(false));
+});
