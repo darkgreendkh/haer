@@ -11,9 +11,12 @@ const CRICKETS = [
   { pitch: 5400, pan: 0.7, gain: 0.02 },
 ];
 
+/** Output trim, measured in the browser so this scene sits near -30 dBFS RMS at the default volume. */
+const TRIM = 4.2;
+
 /** Starlake: crickets, now and then a frog, water lapping softly at the shore, the still night air. */
 export function createStarlakeAmbience(kit: SoundKit): Ambience {
-  const mix = new Mix(kit);
+  const mix = new Mix(kit, TRIM);
   const air = mix.add(new NoiseBed(kit, { color: 'pink', type: 'lowpass', frequency: 600, gain: 0.03 }));
   const water = mix.add(new NoiseBed(kit, { color: 'brown', type: 'lowpass', frequency: 450, gain: 0.04 }));
   const lap = mix.add(new NoiseBed(kit, { color: 'pink', type: 'bandpass', frequency: 1200, q: 0.7, gain: 0 }));

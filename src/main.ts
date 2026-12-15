@@ -1,4 +1,7 @@
 import { Vector2, Vector3 } from 'three';
+import { AmbienceDirector } from './audio/AmbienceDirector';
+import { AudioEngine } from './audio/AudioEngine';
+import { AUDIO } from './config';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import type { FrameContext, GameScene, SceneContext } from './core/GameScene';
@@ -35,6 +38,21 @@ async function boot(hud: Hud): Promise<void> {
   portals.setSize(initSize.x, initSize.y, engine.renderer.getPixelRatio());
   const interaction = new InteractionSystem(hud);
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
+  const audio = new AudioEngine({ meter: params.debug });
+  const ambience = new AmbienceDirector(audio);
+  // Browsers only allow sound after a user gesture: the first click or key press lets it rise.
+  const unlockAudio = (): void => audio.unlock();
+  window.addEventListener('pointerdown', unlockAudio, true);
+  window.addEventListener('keydown', unlockAudio, true);
+  if (params.debug) {
+    (window as unknown as Record<string, unknown>).__audio = {
+      state: () => audio.ctx?.state ?? 'locked',
+      scene: () => ambience.currentId,
+      fading: () => ambience.fadingCount,
+      level: () => audio.level(),
+      peak: () => audio.peak(),
+    };
+  }
   engine.onResize((w, h) => {
     postfx.setSize(w, h);
     portals.setSize(w, h, engine.renderer.getPixelRatio());
@@ -75,8 +93,10 @@ async function boot(hud: Hud): Promise<void> {
   manager = new SceneManager({
     fader,
     context,
+    onLeave: () => ambience.leave(AUDIO.sceneFadeOut),
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
+      ambience.enter(scene, AUDIO.sceneFadeIn);
       interaction.clear();
       player.attach(scene.physics, spawn);
       portals.resetCrossing(player.position);
@@ -95,6 +115,7 @@ async function boot(hud: Hud): Promise<void> {
     },
     onSwap: (scene, at, portalId) => {
       interaction.clear();
+      ambience.crossfade(scene, AUDIO.portalCrossfade);
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
@@ -110,8 +131,10 @@ async function boot(hud: Hud): Promise<void> {
     hud.setCrosshairEnabled(false);
   } else {
     hud.setPaused(true);
+    audio.setPaused(true);
     input.onLockChange((locked) => {
       hud.setPaused(!locked);
+      audio.setPaused(!locked);
       if (!locked) interaction.clear();
     });
     window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
@@ -134,6 +157,7 @@ async function boot(hud: Hud): Promise<void> {
     frame.dt = dt;
     frame.elapsed = elapsed;
     cur.update(frame);
+    ambience.update(frame);
     portals.updateRemote(cur, frame, resident);
     if (!params.still) {
       interaction.update(

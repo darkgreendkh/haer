@@ -14,9 +14,12 @@ export function waveShape(u: number): { swell: number; crash: number; wash: numb
 /** Seconds per wave: about ten, never quite the same twice. */
 export const WAVE_PERIOD = { min: 8.5, max: 11.5 };
 
+/** Output trim, measured in the browser so this scene sits near -30 dBFS RMS at the default volume. */
+const TRIM = 2.2;
+
 /** Seaside: waves about every ten seconds (swell, break, the hiss of the wash), gulls, and now and then a far bell. */
 export function createSeasideAmbience(kit: SoundKit): Ambience {
-  const mix = new Mix(kit);
+  const mix = new Mix(kit, TRIM);
   const body = mix.add(new NoiseBed(kit, { color: 'brown', type: 'lowpass', frequency: 300, gain: 0.1 }));
   const surf = mix.add(new NoiseBed(kit, { color: 'pink', type: 'bandpass', frequency: 900, q: 0.5, gain: 0.02 }));
   const wash = mix.add(new NoiseBed(kit, { color: 'white', type: 'highpass', frequency: 2600, gain: 0 }));

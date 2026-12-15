@@ -27,8 +27,12 @@ const dist = (a: THREE.Vector3Like, b: THREE.Vector3Like) => Math.hypot(a.x - b.
  * Castle interior: a low room tone; the fire's rumble, hiss and crackle, busier and louder as it is fed and fainter
  * away from the hearth; the wall clock's tick-tock; muffled upstairs; wind instead out on the terrace.
  */
+
+/** Output trim, measured in the browser so this scene sits near -30 dBFS RMS at the default volume. */
+const TRIM = 4.5;
+
 export function createInteriorAmbience(kit: SoundKit, state: InteriorSoundState): Ambience {
-  const mix = new Mix(kit);
+  const mix = new Mix(kit, TRIM);
   const room = mix.add(new NoiseBed(kit, { color: 'brown', type: 'lowpass', frequency: 220, gain: 0.05 }));
   const rumble = mix.add(new NoiseBed(kit, { color: 'brown', type: 'lowpass', frequency: 320, gain: 0 }));
   const hiss = mix.add(new NoiseBed(kit, { color: 'pink', type: 'bandpass', frequency: 1800, q: 0.5, gain: 0 }));

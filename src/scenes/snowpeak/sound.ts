@@ -9,9 +9,12 @@ export interface SnowpeakSoundState {
   windStrength(): number;
 }
 
+/** Output trim, measured in the browser so this scene sits near -30 dBFS RMS at the default volume. */
+const TRIM = 4.0;
+
 /** Snow peak: a low mountain rumble, wind and a thin whistle that rise with each gust, prayer flags snapping. */
 export function createSnowpeakAmbience(kit: SoundKit, state: SnowpeakSoundState): Ambience {
-  const mix = new Mix(kit);
+  const mix = new Mix(kit, TRIM);
   const low = mix.add(new NoiseBed(kit, { color: 'brown', type: 'lowpass', frequency: 160, gain: 0.08 }));
   const wind = mix.add(new NoiseBed(kit, { color: 'pink', type: 'bandpass', frequency: 280, q: 0.7, gain: 0.1 }));
   const whistle = mix.add(new NoiseBed(kit, { color: 'white', type: 'bandpass', frequency: 900, q: 14, gain: 0 }));

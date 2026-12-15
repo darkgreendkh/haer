@@ -14,9 +14,12 @@ export interface RaingardenSoundState {
 export const RAIN_OPEN_HZ = 7000;
 export const RAIN_SHELTERED_HZ = 900;
 
+/** Output trim, measured in the browser so this scene sits near -30 dBFS RMS at the default volume. */
+const TRIM = 2.1;
+
 /** Rain garden: steady rain and drips from the eaves; under the greenhouse glass, muffled rain pattering on the roof. */
 export function createRaingardenAmbience(kit: SoundKit, state: RaingardenSoundState): Ambience {
-  const mix = new Mix(kit);
+  const mix = new Mix(kit, TRIM);
   const rain = mix.add(new NoiseBed(kit, { color: 'pink', type: 'lowpass', frequency: RAIN_OPEN_HZ, gain: 0.16 }));
   const hiss = mix.add(new NoiseBed(kit, { color: 'white', type: 'highpass', frequency: 4000, gain: 0.035 }));
   const glass = mix.add(new NoiseBed(kit, { color: 'pink', type: 'bandpass', frequency: 3200, q: 2, gain: 0 }));
