@@ -90,13 +90,14 @@ export class SampleLoop implements Layer {
   private disposed = false;
 
   constructor(kit: SoundKit, url: string, gain: number, fetcher: (url: string) => Promise<ArrayBuffer> = fetchBytes) {
-    this.output = kit.gain(gain);
+    const output = kit.gain(gain);
+    this.output = output;
     this.ready = (async () => {
       try {
         const bytes = await fetcher(url);
         const buffer = await kit.ctx.decodeAudioData(bytes);
         if (this.disposed) return false;
-        this.src = kit.loop(buffer, this.output);
+        this.src = kit.loop(buffer, output);
         return true;
       } catch (err) {
         console.warn(`Sound ${url} could not be loaded:`, err);
