@@ -3,6 +3,7 @@ import { expect, vi } from 'vitest';
 import { INTERACT, PLAYER, PORTAL } from '../../src/config';
 import type { GameScene, SceneContext } from '../../src/core/GameScene';
 import { InteractionSystem } from '../../src/interact/InteractionSystem';
+import type { Interactable } from '../../src/interact/Interactable';
 import type { PlayerController } from '../../src/player/PlayerController';
 import type { HeightFn } from '../../src/scenes/grassland/terrain';
 import type { WorldLayout } from '../../src/scenes/world/types';
@@ -110,16 +111,17 @@ export interface Zone { x0: number; x1: number; z0: number; z1: number; step: nu
 
 /**
  * Every interactable with a prompt can be picked from some standing point in `zones` (on ground matching
- * `heightAt`), within reach and unoccluded. Call after load.
+ * `heightAt`), within reach and unoccluded; `only` limits the check to some of them. Call after load.
  */
-export function expectReachable(scene: GameScene, zones: Zone[], heightAt: HeightFn): void {
+export function expectReachable(scene: GameScene, zones: Zone[], heightAt: HeightFn,
+  only?: (item: Interactable) => boolean): void {
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   scene.scene.updateMatrixWorld(true);
   const sys = new InteractionSystem({ setPrompt: () => {} });
   const interactables = scene.interactables ?? [];
 
   for (const item of interactables) {
-    if (item.prompt() === null) continue;
+    if (item.prompt() === null || (only && !only(item))) continue;
     const aimPoints: THREE.Vector3[] = [];
     const box = new THREE.Box3().setFromObject(item.object);
     if (!box.isEmpty()) aimPoints.push(box.getCenter(new THREE.Vector3()));

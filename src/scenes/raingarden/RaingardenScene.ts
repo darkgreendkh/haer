@@ -23,6 +23,7 @@ import {
 } from './garden';
 import { buildGreenhousePlants, createGreenhouse } from './greenhouse';
 import { FOG_FAR, FOG_NEAR, createRaingardenLayout } from './layout';
+import { buildRaingardenClutter, createRaingardenProps } from './props';
 import { createRain } from './rain';
 import { FOG_COLOR, createGardenWater, createSplashes } from './water';
 
@@ -122,21 +123,31 @@ export class RaingardenScene extends WorldScene {
     this.onDispose(() => water.dispose());
     await ctx.yieldFrame();
 
-    // Stage 14: rain, kept out of the greenhouse (stepped boxes following its gable)
+    // Stage 14: interactables (roof vent, branches, lily pad, birdhouse, pinwheel, garden lamps)
+    this.addBuild(createRaingardenProps(layout, ripples));
+    await ctx.yieldFrame();
+
+    // Stage 15: clutter that does nothing (bench, boots, umbrella, watering can, wheelbarrow, pots)
+    const clutter = buildRaingardenClutter(layout);
+    this.scene.add(clutter.mesh);
+    this.addColliders(clutter.colliders);
+    await ctx.yieldFrame();
+
+    // Stage 16: rain, kept out of the greenhouse (stepped boxes following its gable)
     const rain = createRain(layout.greenhouse.shelters);
     this.scene.add(rain.mesh);
     this.onUpdate((frame) => rain.update(frame.elapsed, frame.camera.position));
     this.onDispose(() => rain.dispose());
     await ctx.yieldFrame();
 
-    // Stage 15: physics
+    // Stage 17: physics
     addHeightfield(physics, layout.heightAt, TERRAIN_SIZE, TERRAIN_SAMPLES);
     this.addColliders(layout.colliders);
     this.addColliders(shed.colliders);
     physics.addBoundaryWall(72, 40);
     await ctx.yieldFrame();
 
-    // Stage 16: the return door; the hall's warm light spills onto the wet path while it is open
+    // Stage 18: the return door; the hall's warm light spills onto the wet path while it is open
     this.addReturnDoor({ anchor: layout.returnDoor, gemColor: GEM_COLOR, spill: { color: 0xffe2b0, maxIntensity: 1.5 } });
   }
 }

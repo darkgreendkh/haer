@@ -144,7 +144,7 @@ test('the greenhouse door and the return door can be aimed at from the path', as
   expectReachable(scene, [
     { x0: -1.5, x1: 1.5, z0: gz - 2.5, z1: gz - 0.8, step: 0.35 },
     { x0: -1.5, x1: 1.5, z0: rz + 0.8, z1: rz + 2.5, step: 0.35 },
-  ], layout.heightAt);
+  ], layout.heightAt, (it) => ['推开温室门', '城堡那边正在准备…'].includes(it.prompt() ?? ''));
   scene.dispose();
 });
 
