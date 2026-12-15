@@ -12,11 +12,13 @@ import {
   TERRAIN_SIZE,
   buildFlowerBeds,
   buildGardenTerrain,
+  buildHedgeTufts,
   buildPathsAndPond,
   buildRoseArch,
   buildShed,
   buildTreeline,
-  buildTreesAndShrubs,
+  buildShrubs,
+  buildTrees,
   buildWallsAndHedges,
 } from './garden';
 import { buildGreenhousePlants, createGreenhouse } from './greenhouse';
@@ -68,39 +70,47 @@ export class RaingardenScene extends WorldScene {
     this.scene.add(buildPathsAndPond(layout), buildWallsAndHedges(layout), buildTreeline(RAINGARDEN.seed));
     await ctx.yieldFrame();
 
-    // Stage 5: flower beds
+    // Stage 5: leafy clumps on the hedge
+    this.scene.add(buildHedgeTufts(layout));
+    await ctx.yieldFrame();
+
+    // Stage 6: flowers in the beds, the borders along the paths and the drifts on the lawns
     const beds = buildFlowerBeds(layout);
-    this.scene.add(beds.flowers.group, beds.edging);
+    this.scene.add(beds.flowers.group, beds.edging, beds.boxEdging);
     this.onUpdate((frame) => beds.flowers.update(frame.elapsed));
     this.onDispose(() => beds.flowers.dispose());
     await ctx.yieldFrame();
 
-    // Stage 6: trees and flowering shrubs
-    this.scene.add(buildTreesAndShrubs(layout));
+    // Stage 7: trees
+    this.scene.add(buildTrees(layout));
     await ctx.yieldFrame();
 
-    // Stage 7: the rose arch
+    // Stage 8: flowering shrubs
+    this.scene.add(buildShrubs(layout));
+    await ctx.yieldFrame();
+
+    // Stage 9: the rose arch
     this.scene.add(buildRoseArch(layout));
     await ctx.yieldFrame();
 
-    // Stage 8: the shed
+    // Stage 10: the shed
     const shed = buildShed(layout);
     this.scene.add(shed.group);
     await ctx.yieldFrame();
 
-    // Stage 9: the greenhouse and its door
+    // Stage 11: the greenhouse and its door
     const greenhouse = createGreenhouse(layout, physics);
     this.onUpdate((frame) => greenhouse.setPlayer(frame.player));
     this.addBuild(greenhouse);
     await ctx.yieldFrame();
 
-    // Stage 10: planting benches, pots and tropical plants inside it
+    // Stage 12: planting benches, pots and tropical plants inside it
     const furnishings = buildGreenhousePlants(layout);
     this.scene.add(furnishings.group);
     this.addColliders(furnishings.colliders);
     await ctx.yieldFrame();
 
-    // Stage 11: pond and puddles, footstep splashes
+    // Stage 13: pond and puddles, footstep splashes
     const ripples = new RippleRings(RAINGARDEN.ripples);
     const water = createGardenWater(layout, sky.uniforms, ripples);
     const splashes = createSplashes(layout, ripples);
@@ -112,21 +122,21 @@ export class RaingardenScene extends WorldScene {
     this.onDispose(() => water.dispose());
     await ctx.yieldFrame();
 
-    // Stage 12: rain, kept out of the greenhouse
-    const rain = createRain([layout.greenhouse.interior]);
+    // Stage 14: rain, kept out of the greenhouse (stepped boxes following its gable)
+    const rain = createRain(layout.greenhouse.shelters);
     this.scene.add(rain.mesh);
     this.onUpdate((frame) => rain.update(frame.elapsed, frame.camera.position));
     this.onDispose(() => rain.dispose());
     await ctx.yieldFrame();
 
-    // Stage 13: physics
+    // Stage 15: physics
     addHeightfield(physics, layout.heightAt, TERRAIN_SIZE, TERRAIN_SAMPLES);
     this.addColliders(layout.colliders);
     this.addColliders(shed.colliders);
     physics.addBoundaryWall(72, 40);
     await ctx.yieldFrame();
 
-    // Stage 14: the return door; the hall's warm light spills onto the wet path while it is open
+    // Stage 16: the return door; the hall's warm light spills onto the wet path while it is open
     this.addReturnDoor({ anchor: layout.returnDoor, gemColor: GEM_COLOR, spill: { color: 0xffe2b0, maxIntensity: 1.5 } });
   }
 }

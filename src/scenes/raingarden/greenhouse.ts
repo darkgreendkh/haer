@@ -37,8 +37,6 @@ const GLASS_OPACITY = 0.25;
 /** Brick plinth under the glass. */
 const PLINTH_H = 0.5;
 const PLINTH_T = 0.24;
-/** Glass walls up to the eave, then a gable roof (ridge along X) to the interior box's top. */
-const EAVE_H = 2.6;
 /** Doorway in the middle of the south wall. */
 const DOOR_W = 1.2;
 const DOOR_H = 2.3;
@@ -90,7 +88,9 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
   const z0 = dz;
   const z1 = interior.max.z + 0.1;
   const ridgeY = fy + interior.max.y;
-  const eaveY = fy + EAVE_H;
+  /** Glass walls up to the eave, then a gable roof (ridge along X) to the interior box's top. */
+  const eaveH = layout.greenhouse.eaveHeight;
+  const eaveY = fy + eaveH;
   const cz = (z0 + z1) / 2;
   const halfD = (z1 - z0) / 2;
   const pitch = Math.atan2(ridgeY - eaveY, halfD);
@@ -120,7 +120,7 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
   frame.box(x1 - x0 - 0.2, 0.03, z1 - z0 - 0.2, COLORS.floor, (x0 + x1) / 2, fy + 0.015, cz);
 
   // Posts along the long walls every ~1.5 m and the short walls every ~1.75 m; the door jambs.
-  const postH = EAVE_H - PLINTH_H;
+  const postH = eaveH - PLINTH_H;
   const postY = fy + PLINTH_H + postH / 2;
   const longN = Math.round((x1 - x0) / 1.5);
   for (let i = 0; i <= longN; i++) {
@@ -139,7 +139,7 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
     for (const x of [x0, x1]) frame.box(POST, h, POST, COLORS.iron, x, fy + PLINTH_H + h / 2, z);
   }
   // Door jambs and lintel.
-  for (const x of [doorL - POST / 2, doorR + POST / 2]) frame.box(POST, EAVE_H, POST, COLORS.iron, x, fy + EAVE_H / 2, z0);
+  for (const x of [doorL - POST / 2, doorR + POST / 2]) frame.box(POST, eaveH, POST, COLORS.iron, x, fy + eaveH / 2, z0);
   frame.box(DOOR_W + POST * 2, POST, POST, COLORS.iron, dx, fy + DOOR_H + POST / 2, z0);
   // Rails: on top of the plinth, mid height and at the eave, all round (the south ones broken by the door).
   for (const y of [fy + PLINTH_H + 0.04, fy + 1.6, eaveY]) {
@@ -170,12 +170,12 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
   // Glass: walls above the plinth, the transom over the door, gables, roof slopes
   // ==========================================================================
   const glass: THREE.BufferGeometry[] = [];
-  const gh = EAVE_H - PLINTH_H;
+  const gh = eaveH - PLINTH_H;
   const gy = fy + PLINTH_H + gh / 2;
   const T = 0.02;
   glass.push(pane(doorL - x0, gh, T, (x0 + doorL) / 2, gy, z0));
   glass.push(pane(x1 - doorR, gh, T, (doorR + x1) / 2, gy, z0));
-  glass.push(pane(DOOR_W, EAVE_H - DOOR_H, T, dx, fy + (DOOR_H + EAVE_H) / 2, z0));
+  glass.push(pane(DOOR_W, eaveH - DOOR_H, T, dx, fy + (DOOR_H + eaveH) / 2, z0));
   glass.push(pane(x1 - x0, gh, T, (x0 + x1) / 2, gy, z1));
   glass.push(pane(T, gh, z1 - z0, x0, gy, cz));
   glass.push(pane(T, gh, z1 - z0, x1, gy, cz));
@@ -198,7 +198,7 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
 
   // Colliders: walls up past the eave (split at the doorway, a lintel over it) and the two roof slopes.
   const wt = 0.12;
-  const wallTop = fy + EAVE_H + 0.3;
+  const wallTop = fy + eaveH + 0.3;
   addBox(x0 - wt, doorL, fy - 0.5, wallTop, z0 - wt, z0 + wt);
   addBox(doorR, x1 + wt, fy - 0.5, wallTop, z0 - wt, z0 + wt);
   addBox(doorL, doorR, fy + DOOR_H, wallTop, z0 - wt, z0 + wt);

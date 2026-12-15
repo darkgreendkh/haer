@@ -12,7 +12,14 @@ export const FOG_FAR = 160;
 export const GRAVEL_HALF_WIDTH = 1.5;
 
 export interface RaingardenLayout extends WorldLayout {
-  greenhouse: { interior: THREE.Box3; door: Anchor };   // door anchor: threshold centre, +Z points into the greenhouse
+  greenhouse: {
+    interior: THREE.Box3;
+    door: Anchor;   // door anchor: threshold centre, +Z points into the greenhouse
+    /** Wall height up to the eave; the gable roof rises from there to interior.max.y. */
+    eaveHeight: number;
+    /** Stepped boxes inside the glass following the gable (the rain clip); all within `interior`. */
+    shelters: THREE.Box3[];
+  };
   shed: { center: [number, number, number]; size: [number, number, number] };   // return door is in its north wall
   pond: { center: [number, number]; radius: number; waterY: number };
   puddles: Array<{ center: [number, number]; radius: number }>;   // RAINGARDEN.puddles, all on paths
@@ -27,8 +34,20 @@ export interface RaingardenLayout extends WorldLayout {
   gravel: { segments: Array<[x0: number, z0: number, x1: number, z1: number]>; ringRadius: number };
   /** Horizontal distance to the nearest gravel path centreline. */
   gravelDistance(x: number, z: number): number;
-  /** The rose arch straddling the east path: centre, opening across the path, depth along it. */
+  /** The rose arch straddling the south path: centre, opening across the path (along X), depth along it (Z). */
   arbour: { center: [number, number]; span: number; depth: number };
+  /**
+   * Flower borders lining the paths: straight runs (centre lines of the planted strips, parallel to the gravel), a
+   * ring border round the pond area with gaps where the paths cross, and the flower patches that fill them.
+   */
+  borders: {
+    runs: Array<[x0: number, z0: number, x1: number, z1: number]>;
+    ring: { radius: number; gapHalfAngle: number };
+    halfWidth: number;
+    patches: Array<{ center: [number, number]; radius: number }>;
+  };
+  /** Loose drifts of flowers out on the lawns. */
+  drifts: Array<{ center: [number, number]; radius: number }>;
   trees: Array<{ x: number; z: number; scale: number }>;
   shrubs: Array<{ x: number; z: number; radius: number }>;
   /** Pond coping (stone rim) outer radius. */
@@ -41,7 +60,7 @@ const WALL_T = 0.6;
 const WALL_H = 2.6;
 const WALL_GUARD = 1.4;
 const HEDGE_DEPTH = 1.6;
-const HEDGE_H = 1.8;
+const HEDGE_H = 1.5;
 /** Hedge inner face. */
 const HEDGE_IN = WALL_IN - HEDGE_DEPTH;
 
@@ -69,9 +88,20 @@ const LAWN_RISE = 0.42;
 const LAWN_FLAT = 1.8;
 const LAWN_BLEND = 3.7;
 
-const ARBOUR_X = 22;
+/** The rose arch over the south path, framing the view from the shed toward the pond. */
+const ARBOUR_Z = -25;
 const ARBOUR_SPAN = 3.7;
 const ARBOUR_DEPTH = 0.8;
+/** Borders: strip centre this far from a path centreline, half its width, patch spacing and radius. */
+const BORDER_OFFSET = 2.65;
+const BORDER_HALF = 0.9;
+const BORDER_STEP = 1.9;
+const BORDER_PATCH_R = 0.9;
+/** Grid spacing of the drifts and shrubs filling the open lawns. */
+const LAWN_FILL_STEP = 5.5;
+/** Greenhouse eave height; stepped rain-clip boxes above it. */
+const GH_EAVE = 2.6;
+const GH_SHELTER_STEPS = 6;
 
 function smoothstep(a: number, b: number, v: number): number {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -98,7 +128,7 @@ function rectBlend(x: number, z: number, r: { x0: number; x1: number; z0: number
 
 /**
  * The walled rain garden: a 100 x 100 m square of lawns behind brick walls with a hedge along their inside, gravel
- * paths crossing at a round pond, flower beds, trees and flowering shrubs, a rose arch on the east path, the glass
+ * paths crossing at a round pond, flower borders, beds and drifts, trees and flowering shrubs, a rose arch on the south path, the glass
  * greenhouse in the north and the potting shed with the return door by the south wall. The paths are flat at y = 0
  * (so the puddles on them lie flat); the lawns swell gently between them.
  */
@@ -155,7 +185,26 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
     new THREE.Vector3(GH.x0 + GH_INSET, -0.3, GH.z0 + GH_INSET * 0.5),
     new THREE.Vector3(GH.x1 - GH_INSET, GH.height, GH.z1 - GH_INSET),
   );
-  const greenhouse: RaingardenLayout['greenhouse'] = { interior, door: { position: [0, 0, GH.z0], rotY: 0 } };
+  // Rain clip: the walls' box up to the eave, then steps up the gable. Each step reaches the roof at its mid height,
+  // so the clip departs from the sloped glass by at most half a step either way.
+  const rise = interior.max.y - GH_EAVE;
+  const ghCz = (interior.min.z + interior.max.z) / 2;
+  const halfIn = (interior.max.z - interior.min.z) / 2;
+  const shelters: THREE.Box3[] = [
+    new THREE.Box3(interior.min.clone(), new THREE.Vector3(interior.max.x, GH_EAVE, interior.max.z)),
+  ];
+  for (let k = 1; k <= GH_SHELTER_STEPS; k++) {
+    const y0 = GH_EAVE + (rise * (k - 1)) / GH_SHELTER_STEPS;
+    const y1 = GH_EAVE + (rise * k) / GH_SHELTER_STEPS;
+    const hz = halfIn * (1 - (k - 0.5) / GH_SHELTER_STEPS);
+    shelters.push(new THREE.Box3(
+      new THREE.Vector3(interior.min.x, y0, ghCz - hz),
+      new THREE.Vector3(interior.max.x, y1, ghCz + hz),
+    ));
+  }
+  const greenhouse: RaingardenLayout['greenhouse'] = {
+    interior, door: { position: [0, 0, GH.z0], rotY: 0 }, eaveHeight: GH_EAVE, shelters,
+  };
   const isSheltered = (p: THREE.Vector3Like): boolean =>
     p.x >= interior.min.x && p.x <= interior.max.x && p.y >= interior.min.y && p.y <= interior.max.y
     && p.z >= interior.min.z && p.z <= interior.max.z;
@@ -168,20 +217,86 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
     size: [SHED_HALF_W * 2, SHED_H, SHED_DEPTH],
   };
 
-  const arbour: RaingardenLayout['arbour'] = { center: [ARBOUR_X, 0], span: ARBOUR_SPAN, depth: ARBOUR_DEPTH };
+  const arbour: RaingardenLayout['arbour'] = { center: [0, ARBOUR_Z], span: ARBOUR_SPAN, depth: ARBOUR_DEPTH };
 
   const flowerBeds: RaingardenLayout['flowerBeds'] = (
-    [[-6, -30], [6, -30], [-16, -15], [16, -15], [-16, 16], [16, 17], [-31, 27], [31, -29]] as Array<[number, number]>
+    [[-9.5, -33], [9.5, -33], [-16, -15], [16, -15], [-16, 16], [16, 17], [-31, 27], [31, -29]] as Array<[number, number]>
   ).map((center) => ({ center, radius: 3 }));
 
+  const drifts: RaingardenLayout['drifts'] = (
+    [[-26, -24], [25, -22], [-24, 24], [22, 27], [-38, -7], [38, 8], [36, -24], [-8, -40.5]] as Array<[number, number]>
+  ).map((center) => ({ center, radius: 2.2 }));
+
   const trees: RaingardenLayout['trees'] = (
-    [[-30, -36], [34, -14], [-34, 12], [30, 34], [-22, 38], [12, -38]] as Array<[number, number]>
+    [[-30, -36], [34, -14], [-34, 12], [30, 34], [-22, 38], [16, -40], [40, -41], [-41, -42], [38, 40], [-12, 24]] as
+      Array<[number, number]>
   ).map(([x, z]) => ({ x, z, scale: 0.85 + rng() * 0.35 }));
 
+  // Shrubs in front of the hedge, behind the borders (5.2 m off the paths) and on the diagonals round the pond.
   const shrubs: RaingardenLayout['shrubs'] = (
-    [[-10, 44.6], [11, 44.6], [-44.6, -25], [44.6, 25], [-44.6, 31], [44.6, -36], [-7, -44.6], [7.5, -44.6],
-      [26, 4.2], [18, -4.2], [-24, 4.4], [-9, 29], [9, 29.5]] as Array<[number, number]>
+    [[-10, 44.6], [11, 44.6], [-25, 44.6], [25, 44.6], [-44.6, -25], [44.6, 25], [-44.6, 31], [44.6, -36],
+      [44.6, 10], [-44.6, -10], [-7, -44.6], [7.5, -44.6], [30, -44.6], [-20, -44.6],
+      [-5.2, -38], [5.2, -38], [-5.2, -17], [5.2, -17], [-5.2, 16], [5.2, 24], [-9, 29], [9, 29.5],
+      [18, 5.2], [26, -5.2], [34, 5.2], [41, -5.2], [-18, -5.2], [-26, 5.2], [-34, -5.2], [-41, 5.2],
+      [9.2, 9.2], [-9.2, 9.2], [9.2, -9.2], [-9.2, -9.2]] as Array<[number, number]>
   ).map(([x, z]) => ({ x, z, radius: 0.85 + rng() * 0.4 }));
+
+  // Fill the open lawns: a jittered grid of flower drifts with the odd flowering shrub, kept off the paths and their
+  // borders, the pond, beds, trees, the greenhouse, the shed and the hedge.
+  const clearOf = (x: number, z: number, list: Array<{ x: number; z: number }>, d: number): boolean =>
+    list.every((q) => (q.x - x) ** 2 + (q.z - z) ** 2 > d * d);
+  const beds = flowerBeds.map((b) => ({ x: b.center[0], z: b.center[1] }));
+  const lawnStarts = [{ x: 22, z: 40 }, { x: 22, z: -40 }, { x: 40, z: 18 }, { x: -40, z: -18 }, { x: -40, z: 40 }];
+  for (let gx = -42; gx <= 42; gx += LAWN_FILL_STEP) {
+    for (let gz = -42; gz <= 42; gz += LAWN_FILL_STEP) {
+      const x = gx + (rng() - 0.5) * 3.5;
+      const z = gz + (rng() - 0.5) * 3.5;
+      const radius = 1.6 + rng() * 0.9;
+      const asShrub = rng() < 0.25;
+      if (gravelDistance(x, z) < 4.6 + (asShrub ? 1 : radius)) continue;
+      if (Math.max(Math.abs(x), Math.abs(z)) > HEDGE_IN - radius - 0.8) continue;
+      if (x > GH.x0 - 3 && x < GH.x1 + 3 && z > GH.z0 - 3) continue;
+      if (Math.abs(x) < SHED_HALF_W + 3 && z < -WALL_IN + SHED_DEPTH + 3) continue;
+      if (!clearOf(x, z, beds, 3 + radius) || !clearOf(x, z, trees, 3.2 + radius * 0.5)) continue;
+      if (!clearOf(x, z, shrubs, 2 + radius * 0.6)) continue;
+      if (!drifts.every((d) => Math.hypot(d.center[0] - x, d.center[1] - z) > d.radius + radius + 1.2)) continue;
+      if (asShrub && clearOf(x, z, lawnStarts, 3.5)) shrubs.push({ x, z, radius: 0.85 + rng() * 0.4 });
+      else drifts.push({ center: [x, z], radius });
+    }
+  }
+
+  // Flower borders either side of the straight paths (open round the arch and at the path ends) and round the
+  // pond area outside the gravel ring.
+  const o = BORDER_OFFSET;
+  const runs: RaingardenLayout['borders']['runs'] = [];
+  for (const s of [-1, 1]) {
+    runs.push([s * o, -41, s * o, ARBOUR_Z - 1.6], [s * o, ARBOUR_Z + 1.6, s * o, -13]);
+    runs.push([s * o, 13, s * o, GH.z0 - 2.5]);
+    runs.push([13, s * o, HEDGE_IN - 3, s * o], [-(HEDGE_IN - 3), s * o, -13, s * o]);
+  }
+  const ringR = RING_R + BORDER_OFFSET;
+  const gapHalfAngle = Math.asin((GRAVEL_HALF_WIDTH + 2.2) / ringR);
+  const patches: RaingardenLayout['borders']['patches'] = [];
+  for (const [x0, z0, x1, z1] of runs) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const n = Math.max(1, Math.round(len / BORDER_STEP));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      patches.push({ center: [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t], radius: BORDER_PATCH_R });
+    }
+  }
+  for (let q = 0; q < 4; q++) {
+    const a0 = (q * Math.PI) / 2 + gapHalfAngle;
+    const a1 = ((q + 1) * Math.PI) / 2 - gapHalfAngle;
+    const n = Math.max(1, Math.round(((a1 - a0) * ringR) / BORDER_STEP));
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + ((a1 - a0) * i) / n;
+      patches.push({ center: [ringR * Math.cos(a), ringR * Math.sin(a)], radius: BORDER_PATCH_R });
+    }
+  }
+  const borders: RaingardenLayout['borders'] = {
+    runs, ring: { radius: ringR, gapHalfAngle }, halfWidth: BORDER_HALF, patches,
+  };
 
   // ==========================================================================
   // Puddles: on the gravel, clear of the pond, the doors, the arch and each other
@@ -213,7 +328,7 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
     if (Math.hypot(x, z) - radius <= POND_R + COPING_W + 0.2) continue;
     if (Math.hypot(x, z - doorZ) < 5) continue;
     if (z > GH.z0 - 3.5 && Math.abs(x) < 3) continue;
-    if (Math.abs(x - ARBOUR_X) < 2.8 && Math.abs(z) < 3) continue;
+    if (Math.abs(x) < 3 && Math.abs(z - ARBOUR_Z) < 2.8) continue;
     if (Math.abs(x) > HEDGE_IN - 2.5) continue;
     if (puddles.some((p) => Math.hypot(x - p.center[0], z - p.center[1]) < radius + p.radius + 1.5)) continue;
     puddles.push({ center: [x, z], radius });
@@ -289,8 +404,8 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
   }
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const x = ARBOUR_X + (sx * ARBOUR_DEPTH) / 2;
-      const z = (sz * ARBOUR_SPAN) / 2;
+      const x = (sx * ARBOUR_SPAN) / 2;
+      const z = ARBOUR_Z + (sz * ARBOUR_DEPTH) / 2;
       colliders.push({ center: [x, 1.3, z], size: [0.16, 2.6 + 0.4, 0.16] });
     }
   }
@@ -313,7 +428,9 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
   const south = pt(0, -RING_R - 2);
   const paths: RaingardenLayout['paths'] = {
     pond: [spawn, pt(0, -14), pt(0, -(POND_R + COPING_W + 0.7))],
-    arbour: [spawn, south, ...arc(-Math.PI / 2, 0), pt(14, 0), pt(ARBOUR_X + 3.5, 0)],
+    // Through the arch and on 7 m: looking back south (yaw 0, as __goPlace leaves the player) the whole arch frames
+    // the shed.
+    arbour: [spawn, pt(0, ARBOUR_Z - 4), pt(0, ARBOUR_Z + 7)],
     birdhouse: [spawn, south, ...arc(-Math.PI / 2, -Math.PI), pt(-20, 0), pt(-40, 0)],
     greenhouse: [
       spawn, south, ...arc(-Math.PI / 2, Math.PI / 2), pt(0, RING_R + 4), pt(0, GH.z0 - 1.2),
@@ -337,6 +454,8 @@ export function createRaingardenLayout(seed: number = RAINGARDEN.seed): Raingard
     gravel,
     gravelDistance,
     arbour,
+    borders,
+    drifts,
     trees,
     shrubs,
     copingRadius: POND_R + COPING_W,

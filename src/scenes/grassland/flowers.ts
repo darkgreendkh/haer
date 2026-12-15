@@ -94,18 +94,20 @@ export interface Flowers {
   dispose(): void;
 }
 
-/** Optional patch shape: radius (default PATCH_RADIUS) and flowers per patch (default FLOWERS.perPatchMin..Max). */
-export interface FlowerPatchOptions {
+/**
+ * A flower patch: its centre, and optionally its radius (default PATCH_RADIUS) and flower count (default: random in
+ * FLOWERS.perPatchMin..Max, as for the grassland's patches).
+ */
+export interface FlowerPatch {
+  x: number;
+  z: number;
   radius?: number;
-  perPatch?: [min: number, max: number];
+  count?: number;
 }
 
 /** Flower patches around the given centres: one InstancedMesh for stems and one for heads, shared by all patches. */
-export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z: number }>, seed: number,
-  opts: FlowerPatchOptions = {}): Flowers {
+export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: number): Flowers {
   const rand = mulberry32(seed);
-  const patchRadius = opts.radius ?? PATCH_RADIUS;
-  const [perMin, perMax] = opts.perPatch ?? [FLOWERS.perPatchMin, FLOWERS.perPatchMax];
   const uniforms = {
     uTime: { value: 0 },
     uWindDir: { value: WIND_DIR },
@@ -118,7 +120,8 @@ export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z:
   const stemMat = createFlowerMaterial(STEM_COLOR, uniforms);
   const headMat = createFlowerMaterial(0xffffff, uniforms, true);
 
-  const max = centers.length * perMax;
+  let max = 0;
+  for (const c of centers) max += c.count ?? FLOWERS.perPatchMax;
   const stems = new THREE.InstancedMesh(stemGeo, stemMat, max);
   const heads = new THREE.InstancedMesh(headGeo, headMat, max);
   heads.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
@@ -130,7 +133,8 @@ export function createFlowers(heightAt: HeightFn, centers: Array<{ x: number; z:
   const color = new THREE.Color();
   let n = 0;
   for (const c of centers) {
-    const count = perMin + Math.floor(rand() * (perMax - perMin + 1));
+    const count = c.count ?? FLOWERS.perPatchMin + Math.floor(rand() * (FLOWERS.perPatchMax - FLOWERS.perPatchMin + 1));
+    const patchRadius = c.radius ?? PATCH_RADIUS;
     // Each patch is mostly one colour with a few strays.
     const main = Math.floor(rand() * PETAL_COLORS.length);
     for (let k = 0; k < count; k++) {
