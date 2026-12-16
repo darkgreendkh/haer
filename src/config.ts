@@ -1,4 +1,5 @@
-export const PLAYER = { walkSpeed: 4, runSpeed: 7, jumpSpeed: 5, gravity: -18, eyeHeight: 1.6,
+export const PLAYER = { walkSpeed: 2.8, runSpeed: 7, jumpSpeed: 5, gravity: -18, eyeHeight: 1.6,
+  seatedEyeHeight: 1.18, accelTime: 0.24, decelTime: 0.22, lookSmooth: 0.04,
   capsuleRadius: 0.35, capsuleHalfHeight: 0.55, stepHeight: 0.4, maxSlopeDeg: 40,
   mouseSensitivity: 0.002, pitchLimitDeg: 85, fovDeg: 70, fallResetY: -50 };
 export const WORLD = { seed: 1213, terrainSize: 1000, terrainSegments: 256, playableRadius: 300, wallRadius: 320, spawnFlatRadius: 15 };
@@ -6,7 +7,7 @@ export const WORLD = { seed: 1213, terrainSize: 1000, terrainSegments: 256, play
 export const GRASS = { nearRadius: 50, bladesPerM2: 24, chunkSize: 16, fillsPerFrame: 2 };
 export const RENDER = { maxPixelRatio: 2, shadowMapSize: 2048, fogNear: 80, fogFar: 600 };
 export const FRAME = { maxDt: 0.1 };
-export const FADE_MS = 400;
+export const FADE_MS = 950;
 /**
  * Grassland key/fill lights. The sun comes from the right of the spawn view (+X), high and slightly behind.
  * Through the toon ramp's N.L lookup, roofs and +X faces sit in the top band, spawn-facing (+Z) faces in the

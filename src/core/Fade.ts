@@ -1,5 +1,9 @@
 import type { Fader } from './SceneManager';
 
+const PAPER_BG = 'radial-gradient(ellipse at 50% 48%, #f8f1e0 0%, #f4ecd8 60%, #e7dac0 100%)';
+const FADE_EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
+const SERIF_FONT = '"LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", Georgia, serif';
+
 export class DomFader implements Fader {
   private readonly overlay: HTMLDivElement;
   private readonly message: HTMLDivElement;
@@ -7,12 +11,14 @@ export class DomFader implements Fader {
   constructor(root: HTMLElement) {
     this.overlay = document.createElement('div');
     Object.assign(this.overlay.style, {
-      position: 'fixed', inset: '0', background: '#f4ecd8', opacity: '0',
+      position: 'fixed', inset: '0', background: PAPER_BG, opacity: '0',
       pointerEvents: 'none', zIndex: '1000', display: 'flex',
       alignItems: 'center', justifyContent: 'center',
     });
     this.message = document.createElement('div');
-    Object.assign(this.message.style, { color: '#3a2e1c', fontSize: '18px' });
+    Object.assign(this.message.style, {
+      color: '#4a3b28', fontSize: '19px', fontFamily: SERIF_FONT, letterSpacing: '0.08em',
+    });
     this.overlay.appendChild(this.message);
     root.appendChild(this.overlay);
   }
@@ -38,9 +44,9 @@ export class DomFader implements Fader {
         resolve();
       };
       // transitionend may never fire in background tabs, so also use a timeout.
-      const timer = setTimeout(finish, ms + 50);
+      const timer = setTimeout(finish, ms + 60);
       this.overlay.addEventListener('transitionend', finish);
-      this.overlay.style.transition = `opacity ${ms}ms linear`;
+      this.overlay.style.transition = ms > 0 ? `opacity ${ms}ms ${FADE_EASE}` : 'none';
       this.overlay.style.pointerEvents = opacity === 1 ? 'auto' : 'none';
       this.overlay.style.opacity = String(opacity);
     });
