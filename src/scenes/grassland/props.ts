@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CASTLE, FLOWERS, WORLD } from '../../config';
 import { mulberry32 } from '../../core/random';
-import { createPaintedMaterial } from '../../render/painted';
+import { createSeasonalPaintedMaterial } from '../../render/seasonalPainted';
 import { addOutline } from '../../render/outline';
 import { createFlowers } from './flowers';
 import { castleRoute } from './castle/route';
@@ -159,7 +159,7 @@ export function createProps(heightAt: HeightFn, seed: number): Props {
   const radius = WORLD.playableRadius;
 
   // Trees: one merged mesh each (trunk + foliage) plus its outline.
-  const treeMat = createPaintedMaterial({ vertexColors: true });
+  const treeMat = createSeasonalPaintedMaterial('foliage', { vertexColors: true });
   const trees = scatterPoints(seed + 1, TREE_COUNT, radius, TREE_MIN_DIST, (x, z) => excluded(x, z));
   for (const t of trees) {
     const { geometry, trunkRadius, trunkHeight } = buildTree(rand);
@@ -182,7 +182,7 @@ export function createProps(heightAt: HeightFn, seed: number): Props {
 
   // Rocks: a few shared base shapes, each instance scaled and turned.
   const rockGeos = Array.from({ length: ROCK_VARIANTS }, () => buildRockGeometry(rand));
-  const rockMat = createPaintedMaterial({ color: 0xa9a496 });
+  const rockMat = createSeasonalPaintedMaterial('foliage', { color: 0xa9a496 });
   const rocks = scatterPoints(
     seed + 2,
     ROCK_COUNT,
@@ -228,7 +228,7 @@ export function createProps(heightAt: HeightFn, seed: number): Props {
     FLOWER_PATCH_MIN_DIST,
     (x, z) => excluded(x, z, FLOWER_EXTRA_CLEARANCE),
   );
-  const flowers = createFlowers(heightAt, patches, seed + 4);
+  const flowers = createFlowers(heightAt, patches, seed + 4, { seasonal: true });
   group.add(flowers.group);
 
   return {

@@ -9,7 +9,8 @@ import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { PlayerController } from '../../player/PlayerController';
 import { buildWoodenBench, createSeat } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
-import { createPaintedMaterial } from '../../render/painted';
+import { currentSeason } from '../../core/season';
+import { createSeasonalPaintedMaterial } from '../../render/seasonalPainted';
 import { precompile } from '../../render/precompile';
 import { followShadow } from '../../render/shadowFollow';
 import { createLightShafts } from '../../render/sunShafts';
@@ -29,6 +30,7 @@ import { type MountainRange, createMountainRange } from './mountains';
 import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { createGrasslandAmbience } from './sound';
+import { createSeasonDrift } from './seasonDrift';
 import { createSunshower } from './sunshower';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 import { createButterflies, createSkyBirds } from '../world/creatures';
@@ -66,6 +68,7 @@ export class GrasslandScene implements GameScene {
   private butterflies?: ReturnType<typeof createButterflies>;
   private skyBirds?: ReturnType<typeof createSkyBirds>;
   private sunshower?: ReturnType<typeof createSunshower>;
+  private drift?: ReturnType<typeof createSeasonDrift>;
   private grass?: GrassField;
   private foregroundFlowers?: Flowers;
   private props?: Props;
@@ -118,7 +121,7 @@ export class GrasslandScene implements GameScene {
         heightAt,
         WORLD.terrainSize,
         WORLD.terrainSegments,
-        createPaintedMaterial({ vertexColors: true }),
+        createSeasonalPaintedMaterial('ground', { vertexColors: true }),
       ),
     );
 
@@ -185,6 +188,7 @@ export class GrasslandScene implements GameScene {
         { x: 12.2, z: 18.5, radius: 4.4, count: 110 },
       ],
       WORLD.seed + 77,
+      { seasonal: true },
     );
     this.scene.add(this.foregroundFlowers.group);
 
@@ -202,7 +206,9 @@ export class GrasslandScene implements GameScene {
     this.skyBirds = createSkyBirds(WORLD.seed);
     // L4: occasional warm sunshower & pastel watercolour rainbow
     this.sunshower = createSunshower(WORLD.seed);
-    this.scene.add(this.butterflies.mesh, this.skyBirds.mesh, this.sunshower.group);
+    // L6: blossom petals, turning leaves or light snow drifting through the air, by season.
+    this.drift = createSeasonDrift(WORLD.seed);
+    this.scene.add(this.butterflies.mesh, this.skyBirds.mesh, this.sunshower.group, this.drift.points);
 
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
     await ctx.yieldFrame?.();
@@ -216,6 +222,15 @@ export class GrasslandScene implements GameScene {
   /** Applies V1 time-of-day keyframes to sky, fog, sun, hemisphere light, clouds, mountains and shafts. */
   private applyTimeOfDay(phase: number): void {
     const s = sampleGrasslandTime(phase, this.timeSample);
+    // L6: the season tints the hour (cooler winter light, a warmer autumn sky, snowier far ridges).
+    const season = currentSeason();
+    s.horizon.multiply(season.horizonMul);
+    s.zenith.multiply(season.zenithMul);
+    s.sunColor.multiply(season.sunColorMul);
+    s.sunIntensity *= season.sunIntensityMul;
+    s.cirrus *= season.cirrusMul;
+    s.mountainNear.lerp(season.mountainTint, season.mountainMix);
+    s.mountainFar.lerp(season.mountainTint, season.mountainMix * 0.8);
     // Recolour in place: this runs every frame, so no new Color per frame.
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(s.horizon);
     else this.scene.background = s.horizon.clone();
@@ -350,9 +365,25 @@ export class GrasslandScene implements GameScene {
     const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
     this.clouds?.update(frame.dt, cloudWind);
     this.shafts?.update(frame.elapsed);
-    this.butterflies?.update(frame.elapsed);
+    const season = currentSeason();
+    if (this.butterflies) {
+      this.butterflies.mesh.count = Math.round(this.butterflies.capacity * Math.min(1, season.butterflies));
+      this.butterflies.mesh.visible = this.butterflies.mesh.count > 0;
+      if (this.butterflies.mesh.visible) this.butterflies.update(frame.elapsed);
+    }
+    this.skyBirds?.setSeason(season.skyBirds, season.geese);
     this.skyBirds?.update(frame.elapsed);
-    this.sunshower?.update(frame.elapsed, frame.camera.position, this.reducedMotion);
+    this.sunshower?.update(frame.elapsed, frame.camera.position, this.reducedMotion, season.showers);
+    this.drift?.update(
+      frame.elapsed,
+      frame.camera.position,
+      { petals: season.petalFall, leaves: season.leafFall, snow: season.snowFall },
+      {
+        wind: frame.wind?.macro ?? 0.5,
+        light: 0.3 + 0.7 * Math.min(1, this.timeSample.sunIntensity / 3.9),
+        reducedMotion: this.reducedMotion,
+      },
+    );
     this.grass?.update(frame.elapsed, frame.player);
     this.foregroundFlowers?.update(frame.elapsed);
     this.props?.update(frame.elapsed);
@@ -371,6 +402,7 @@ export class GrasslandScene implements GameScene {
     this.butterflies?.dispose();
     this.skyBirds?.dispose();
     this.sunshower?.dispose();
+    this.drift?.dispose();
     this.mountains?.dispose();
     this.shafts?.dispose();
     this.props?.dispose();

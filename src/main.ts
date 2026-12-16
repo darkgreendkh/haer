@@ -6,6 +6,7 @@ import { Footsteps } from './audio/Footsteps';
 import { Sfx } from './audio/SfxPlayer';
 import { AUDIO, RENDER, WORLD } from './config';
 import { BreathRhythm } from './core/BreathRhythm';
+import { SEASONS, applySeason, isSeasonName, resolveSeason, seasonLabel, type SeasonPreference, type SeasonWeights } from './core/season';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import type { FrameContext, GameScene, SceneContext } from './core/GameScene';
@@ -57,6 +58,9 @@ function recordVisitedWorld(sceneId: string): void {
   patchWorldMemory({ visitedWorlds, lastWorld: sceneId });
 }
 
+/** L6: a season picked in the settings arrives over about this long (seconds), never as a cut. */
+const SEASON_TURN_SECONDS = 4;
+
 /** M2: how often the grassland's time of day is quietly written down (also on leaving the page). */
 const DAY_PHASE_SAVE_SECONDS = 20;
 
@@ -94,6 +98,39 @@ async function boot(hud: Hud): Promise<void> {
   const comfort = loadComfortSettings();
   const memory = loadWorldMemory();
   hud.syncComfort(comfort);
+
+  // L6: the grassland's season (real calendar unless pinned; ?season=winter previews one without saving it).
+  const seasonParam = new URLSearchParams(window.location.search).get('season');
+  const seasonOverride: SeasonPreference | null = isSeasonName(seasonParam) ? seasonParam : null;
+  let seasonNow: SeasonWeights = resolveSeason(seasonOverride ?? comfort.season);
+  let seasonTarget: SeasonWeights = seasonNow;
+  let seasonMoving = false;
+  applySeason(seasonNow);
+  const applySeasonPref = (pref: SeasonPreference) => {
+    const p = seasonOverride ?? pref;
+    // Changing the setting lets the meadow turn over a few seconds rather than flip (see the frame loop).
+    seasonTarget = resolveSeason(p);
+    seasonMoving = true;
+    hud.setSeasonLine(`此刻草原正值${seasonLabel(p)}`);
+  };
+  hud.setSeasonLine(`此刻草原正值${seasonLabel(seasonOverride ?? comfort.season)}`);
+  const stepSeason = (dt: number) => {
+    if (!seasonMoving) return;
+    const k = 1 - Math.exp(-dt / SEASON_TURN_SECONDS * 3);
+    const next = { ...seasonNow };
+    let remaining = 0;
+    for (const sn of SEASONS) {
+      next[sn] += (seasonTarget[sn] - next[sn]) * k;
+      remaining = Math.max(remaining, Math.abs(seasonTarget[sn] - next[sn]));
+    }
+    if (remaining < 0.002) {
+      seasonMoving = false;
+      seasonNow = seasonTarget;
+    } else {
+      seasonNow = next;
+    }
+    applySeason(seasonNow);
+  };
   if (memory.visited) {
     const last = memory.lastWorld ? WORLD_TITLES[memory.lastWorld]?.name ?? null : null;
     // The walk always starts again in the grassland, so only name the last world when it was somewhere else.
@@ -422,6 +459,7 @@ async function boot(hud: Hud): Promise<void> {
       onComfortChange: (patch) => {
         const next = applyComfortSettings(patch);
         saveComfortSettings(next);
+        if (patch.season !== undefined) applySeasonPref(next.season);
         applyCameraFov(next.fovDeg);
         syncSceneComfort(manager.current, next);
       },
@@ -499,6 +537,7 @@ async function boot(hud: Hud): Promise<void> {
       saveDayPhase();
     }
 
+    stepSeason(dt);
     const breathState = breath.update(dt, !params.still && player.sitting);
     const windFrame = updateGlobalWind(elapsed, breathState);
     postfx.update(dt, elapsed);

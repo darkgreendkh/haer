@@ -118,7 +118,8 @@ export type WeatherMode = 'auto' | 'clear' | 'sunshower' | 'rainbow';
 export function createSunshower(seed: number): {
   group: THREE.Group;
   setMode(mode: WeatherMode): void;
-  update(elapsed: number, cameraPos: THREE.Vector3, reducedMotion?: boolean): void;
+  /** `autoScale` (L6 season) scales the automatic showers and rainbows; explicit modes ignore it. */
+  update(elapsed: number, cameraPos: THREE.Vector3, reducedMotion?: boolean, autoScale?: number): void;
   dispose(): void;
 } {
   const rng = mulberry32(seed + 557);
@@ -182,18 +183,19 @@ export function createSunshower(seed: number): {
     setMode(m) {
       mode = m;
     },
-    update(elapsed, cameraPos, reducedMotion = false) {
+    update(elapsed, cameraPos, reducedMotion = false, autoScale = 1) {
       const cycleT = elapsed % CYCLE_SECONDS;
+      const auto = Math.min(1, Math.max(0, autoScale));
       let rainStrength =
         mode === 'clear' ? 0 :
         mode === 'sunshower' ? 0.9 :
         mode === 'rainbow' ? 0 :
-        envelope(cycleT, RAIN_START, RAIN_END, 7);
+        envelope(cycleT, RAIN_START, RAIN_END, 7) * auto;
       const bowOpacity =
         mode === 'clear' ? 0 :
         mode === 'rainbow' ? 0.95 :
         mode === 'sunshower' ? 0.55 :
-        envelope(cycleT, RAINBOW_START, RAINBOW_END, 9);
+        envelope(cycleT, RAINBOW_START, RAINBOW_END, 9) * auto;
 
       if (reducedMotion) rainStrength = 0;
 

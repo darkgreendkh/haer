@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GRASS } from '../../config';
 import { hash2, mulberry32 } from '../../core/random';
 import { GLOBAL_GUST_SCALE, GLOBAL_GUST_SPEED, GLOBAL_WIND_DIR, windUniforms } from '../../core/WindField';
+import { SEASON_SNOW_GLSL, seasonUniforms } from '../../core/season';
 import { comfortUniforms } from '../../core/settings';
 import { createPaintedMaterial } from '../../render/painted';
 import { liveLightUniforms } from '../../render/timeOfDay';
@@ -20,9 +21,7 @@ const MIN_HEIGHT = 0.5;
 const MAX_HEIGHT = 0.9;
 /** Bases sink slightly so blades on slopes never float. */
 const BASE_SINK = 0.03;
-/** Same family as the terrain vertex colours (0x4f8a35 grass, 0x9aa84a dry), so distant ground reads as grass. */
-const ROOT_COLOR = 0x2f5e24;
-const TIP_COLOR = 0xa3c45a;
+/* Root, tip and gust-wave colours come from the season (src/core/season.ts); summer is 0x2f5e24 / 0xa3c45a. */
 /** Wind blows toward +X with a slight +Z drift; gusts roll along +X. */
 export const WIND_DIR = GLOBAL_WIND_DIR;
 export const GUST_SPEED = GLOBAL_GUST_SPEED;
@@ -175,10 +174,13 @@ uniform vec2 uPlayer;
 uniform float uFadeStart;
 uniform float uFadeEnd;
 uniform float uMotionScale;
+uniform float uGrassHeight;
 varying float vBladeT;
 varying float vGustWave;
+varying float vSnow;
 varying vec3 vGrassWorldPos;
 ${WIND_GLSL}
+${SEASON_SNOW_GLSL}
 `;
 
 // Wind is computed in world space from the blade base and mapped back into instance space, so the
@@ -188,12 +190,17 @@ const VERT_BEGIN = /* glsl */ `
 vec3 transformed = vec3( position );
 vBladeT = position.y;
 vGustWave = 0.0;
+vSnow = 0.0;
 vGrassWorldPos = vec3( 0.0 );
 #ifdef USE_INSTANCING
 {
   vec3 base = instanceMatrix[ 3 ].xyz;
   mat3 im = mat3( instanceMatrix );
-  float bladeH = length( im[ 1 ] );
+  // L6: the season sets the sward's height; where snow lies only short stubble pokes through.
+  vSnow = seasonSnowMask( base.xz );
+  float hScale = uGrassHeight * mix( 1.0, 0.12, vSnow );
+  transformed.y *= hScale;
+  float bladeH = length( im[ 1 ] ) * hScale;
   // Tip offset per metre of blade; the bend grows with the square of the height along the blade.
   vGustWave = windGustAt( base );
   float bend = windBend( base ) * uMotionScale;
@@ -218,17 +225,22 @@ const FRAG_PARS = /* glsl */ `
 #include <common>
 uniform vec3 uRootColor;
 uniform vec3 uTipColor;
+uniform vec3 uWaveColor;
+uniform float uWaveAmount;
 uniform vec3 uLiveSunDir;
 uniform vec3 uLiveSunColor;
 varying float vBladeT;
 varying float vGustWave;
+varying float vSnow;
 varying vec3 vGrassWorldPos;
 `;
 
 const FRAG_COLOR = /* glsl */ `
 #include <color_fragment>
-// V6: gusts sweep golden sunlight across the bent grass tips.
-vec3 waveTip = mix( uTipColor, vec3( 0.86, 0.78, 0.39 ), vGustWave * 0.42 );
+// V6: gusts sweep sunlight across the bent grass tips (golden in summer, a wheat sea in autumn).
+vec3 waveTip = mix( uTipColor, uWaveColor, vGustWave * uWaveAmount );
+// L6: frosted stubble where it stands in snow.
+waveTip = mix( waveTip, vec3( 0.42, 0.42, 0.4 ), vSnow * 0.6 );
 diffuseColor.rgb *= mix( uRootColor, waveTip, vBladeT );
 // V2: warm sunlit backlight translucency on grass tips when looking toward the low sun.
 vec3 grassView = normalize( cameraPosition - vGrassWorldPos );
@@ -296,8 +308,12 @@ export function createGrassField(opts: { heightAt: HeightFn; seed: number }): Gr
     uMotionScale: comfortUniforms.uMotionScale,
     uLiveSunDir: liveLightUniforms.uLiveSunDir,
     uLiveSunColor: liveLightUniforms.uLiveSunColor,
-    uRootColor: { value: new THREE.Color(ROOT_COLOR) },
-    uTipColor: { value: new THREE.Color(TIP_COLOR) },
+    uRootColor: seasonUniforms.uGrassRoot,
+    uTipColor: seasonUniforms.uGrassTip,
+    uWaveColor: seasonUniforms.uGrassWave,
+    uWaveAmount: seasonUniforms.uGrassWaveAmount,
+    uGrassHeight: seasonUniforms.uGrassHeight,
+    uSnowCover: seasonUniforms.uSnowCover,
   };
   const geometry = createBladeGeometry();
   const material = createGrassMaterial(uniforms);

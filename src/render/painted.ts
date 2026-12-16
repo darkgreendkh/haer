@@ -4,6 +4,7 @@ import { getRampTexture, styleUniforms } from './style';
 const VERT_PARS = /* glsl */ `
 #include <common>
 varying vec2 vPaintedWorldXZ;
+varying float vPaintedWorldY;
 varying float vPaintedWorldNY;
 `;
 
@@ -17,6 +18,7 @@ const VERT_WORLD = /* glsl */ `
   #endif
   paintedWp = modelMatrix * paintedWp;
   vPaintedWorldXZ = paintedWp.xz;
+  vPaintedWorldY = paintedWp.y;
   vPaintedWorldNY = normalize( mat3( modelMatrix ) * paintedN ).y;
 }
 #include <project_vertex>
@@ -30,6 +32,7 @@ uniform vec3 uShadowTint;
 uniform vec4 uCloudShadow;
 uniform vec4 uGroundDetail;
 varying vec2 vPaintedWorldXZ;
+varying float vPaintedWorldY;
 varying float vPaintedWorldNY;
 
 float cloudHash2( vec2 p ) {

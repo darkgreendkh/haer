@@ -1,4 +1,5 @@
 import { PLAYER } from '../config';
+import { isSeasonName, type SeasonPreference } from './season';
 
 const SETTINGS_KEY = 'haer:comfort:v1';
 const MEMORY_KEY = 'haer:memory:v1';
@@ -14,6 +15,8 @@ export interface ComfortSettings {
   reducedMotion: boolean;
   /** Shows quiet descriptive inscriptions while seated at viewpoints (H5). */
   showInscriptions: boolean;
+  /** L6: 'auto' follows the real calendar; a season name keeps the grassland in that season. */
+  season: SeasonPreference;
 }
 
 export const DEFAULT_COMFORT: ComfortSettings = {
@@ -22,6 +25,7 @@ export const DEFAULT_COMFORT: ComfortSettings = {
   walkSpeed: PLAYER.walkSpeed,
   reducedMotion: false,
   showInscriptions: true,
+  season: 'auto',
 };
 
 /** Live mutable comfort settings read by movement & camera without plumbing through every helper. */
@@ -43,6 +47,7 @@ export function sanitizeComfort(raw: Partial<ComfortSettings> | null | undefined
     walkSpeed: clamp(raw?.walkSpeed ?? DEFAULT_COMFORT.walkSpeed, 2.0, 4.0),
     reducedMotion: Boolean(raw?.reducedMotion ?? DEFAULT_COMFORT.reducedMotion),
     showInscriptions: raw?.showInscriptions === undefined ? DEFAULT_COMFORT.showInscriptions : Boolean(raw.showInscriptions),
+    season: isSeasonName(raw?.season) ? raw.season : 'auto',
   };
 }
 

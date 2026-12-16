@@ -27,7 +27,7 @@ export function createButterflies(
   heightAt: (x: number, z: number) => number,
   seed: number,
   count = 18,
-): { mesh: THREE.InstancedMesh; update(elapsed: number): void; dispose(): void } {
+): { mesh: THREE.InstancedMesh; capacity: number; update(elapsed: number): void; dispose(): void } {
   const rng = mulberry32(seed + 881);
   const geo = createWingedGeometry(0.11, 0.09);
   const mat = createPaintedMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -79,6 +79,7 @@ export function createButterflies(
 
   return {
     mesh,
+    capacity: count,
     update,
     dispose() {
       geo.dispose();
@@ -87,10 +88,19 @@ export function createButterflies(
   };
 }
 
-/** L2: Distant flock of birds gliding calmly high across the grassland sky (1 draw call). */
-export function createSkyBirds(seed: number, count = 7): {
+/** Seconds between the starts of two passes of the migrating geese, and how long one pass takes. */
+export const GEESE_CYCLE_SECONDS = 150;
+export const GEESE_PASS_SECONDS = 80;
+
+/**
+ * L2 + L6: a distant flock high over the grassland (1 draw call). Normally it circles slowly; in autumn
+ * (`setSeason(_, geese)` with geese above one half) it becomes a long V of geese crossing the whole sky in one
+ * direction every couple of minutes, then an empty sky for a while. `birds` / `geese` (0..1) thin the flock.
+ */
+export function createSkyBirds(seed: number, count = 11): {
   mesh: THREE.InstancedMesh;
   update(elapsed: number): void;
+  setSeason(birds: number, geese: number): void;
   dispose(): void;
 } {
   const rng = mulberry32(seed + 919);
@@ -99,7 +109,11 @@ export function createSkyBirds(seed: number, count = 7): {
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.name = 'grassland-sky-birds';
   mesh.frustumCulled = false;
+  const circleCount = Math.min(count, 7);
+  let shown = circleCount;
+  let migrating = false;
 
+  // dx: across the line of flight (alternating sides), dz: how far behind the leader.
   const offsets = Array.from({ length: count }, (_, i) => ({
     dx: (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * 3.4,
     dz: Math.ceil(i / 2) * 2.8,
@@ -108,25 +122,68 @@ export function createSkyBirds(seed: number, count = 7): {
   }));
   const dummy = new THREE.Object3D();
   const update = (elapsed: number): void => {
-    const theta = elapsed * 0.045;
-    const cx = Math.cos(theta) * 145;
-    const cz = -95 + Math.sin(theta) * 110;
-    const heading = Math.atan2(Math.sin(theta) * 145, -Math.cos(theta) * 110);
-    for (let i = 0; i < count; i++) {
+    let cx: number;
+    let cz: number;
+    let cy = 56;
+    let fx: number;
+    let fz: number;
+    if (migrating) {
+      // A straight pass from far north-east to far south-west, high above the castle's walk.
+      const t = (elapsed % GEESE_CYCLE_SECONDS) / GEESE_PASS_SECONDS;
+      const u = Math.min(1, t);
+      const from = { x: 160, z: -430 };
+      const to = { x: -120, z: 330 };
+      cx = from.x + (to.x - from.x) * u;
+      cz = from.z + (to.z - from.z) * u;
+      cy = 68;
+      const len = Math.hypot(to.x - from.x, to.z - from.z);
+      fx = (to.x - from.x) / len;
+      fz = (to.z - from.z) / len;
+      mesh.visible = t < 1;
+    } else {
+      const theta = elapsed * 0.045;
+      cx = Math.cos(theta) * 145;
+      cz = -95 + Math.sin(theta) * 110;
+      // Velocity of the ellipse (unnormalised is fine for the heading).
+      fx = -Math.sin(theta) * 145;
+      fz = Math.cos(theta) * 110;
+      const l = Math.hypot(fx, fz) || 1;
+      fx /= l;
+      fz /= l;
+      mesh.visible = shown > 0;
+    }
+    // The model's nose points along -Z; this yaw turns it to (fx, fz).
+    const heading = Math.atan2(-fx, -fz);
+    const flap = migrating ? 3.2 : 4.5;
+    for (let i = 0; i < shown; i++) {
       const o = offsets[i];
-      dummy.position.set(cx + o.dx, 56 + o.dy + Math.sin(elapsed * 0.7 + o.phase) * 0.8, cz + o.dz);
-      dummy.rotation.set(0, heading, Math.sin(elapsed * 4.5 + o.phase) * 0.25);
-      dummy.scale.set(0.75 + 0.25 * Math.sin(elapsed * 4.5 + o.phase), 1, 1);
+      // Right of the line of flight is (-fz, fx); followers trail behind the leader.
+      dummy.position.set(
+        cx + -fz * o.dx - fx * o.dz,
+        cy + o.dy + Math.sin(elapsed * 0.7 + o.phase) * 0.8,
+        cz + fx * o.dx - fz * o.dz,
+      );
+      dummy.rotation.set(0, heading, Math.sin(elapsed * flap + o.phase) * 0.25);
+      dummy.scale.set(0.75 + 0.25 * Math.sin(elapsed * flap + o.phase), 1, 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
+    mesh.count = shown;
     mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  const setSeason = (birds: number, geese: number): void => {
+    migrating = geese > 0.5;
+    shown = migrating
+      ? Math.max(5, Math.round(count * Math.min(1, geese)))
+      : Math.round(circleCount * Math.min(1, Math.max(0, birds)));
   };
   update(0);
 
   return {
     mesh,
     update,
+    setSeason,
     dispose() {
       geo.dispose();
       mat.dispose();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOWERS } from '../../config';
 import { mulberry32 } from '../../core/random';
+import { SEASON_SNOW_GLSL, seasonUniforms } from '../../core/season';
 import { windUniforms } from '../../core/WindField';
 import { createPaintedMaterial } from '../../render/painted';
 import { liveLightUniforms } from '../../render/timeOfDay';
@@ -20,6 +21,10 @@ uniform float uAmp;
 attribute float aHeadK;
 varying vec3 vFlowerWorldPos;
 ${WIND_GLSL}
+#ifdef FLOWER_SEASON
+uniform float uFlowerDensity;
+${SEASON_SNOW_GLSL}
+#endif
 `;
 
 // Same world-space wind as the grass, mapped back into instance space; instances are uniformly scaled.
@@ -34,6 +39,11 @@ transformed = vec3( 0.0, 1.0, 0.0 ) + ( position - vec3( 0.0, 1.0, 0.0 ) ) * aHe
 {
   vec3 base = instanceMatrix[ 3 ].xyz;
   mat3 im = mat3( instanceMatrix );
+  #ifdef FLOWER_SEASON
+  // L6: fewer flowers as the year turns (the same ones go for stem and head) and none under snow.
+  float keep = step( seasonHash( base.xz * 1.37 + 0.5 ), uFlowerDensity ) * ( 1.0 - seasonSnowMask( base.xz ) );
+  transformed *= keep;
+  #endif
   float h = length( im[ 1 ] );
   float t = clamp( transformed.y, 0.0, 1.0 );
   vec2 d = uWindDir * windBend( base ) * uAmp * h * t * t;
@@ -59,23 +69,53 @@ float petalBack = pow( max( dot( -flView, uLiveSunDir ), 0.0 ), 3.0 ) * max( uLi
 diffuseColor.rgb += uLiveSunColor * ( petalBack * 0.25 );
 `;
 
-function createFlowerMaterial(color: THREE.ColorRepresentation, uniforms: Record<string, THREE.IUniform>, head = false): THREE.MeshToonMaterial {
+/** L6 seasonal petal / stem tint (grassland only): spring pastels, autumn seed heads, rusty stems. */
+const SEASON_FRAG_PARS = /* glsl */ `
+uniform vec3 uSeasonTint;
+uniform float uSeasonMix;
+`;
+const SEASON_FRAG_COLOR = /* glsl */ `
+diffuseColor.rgb = mix( diffuseColor.rgb, uSeasonTint, uSeasonMix );
+`;
+
+function createFlowerMaterial(
+  color: THREE.ColorRepresentation,
+  uniforms: Record<string, THREE.IUniform>,
+  head = false,
+  seasonal = false,
+): THREE.MeshToonMaterial {
   const mat = createPaintedMaterial({ color, side: THREE.DoubleSide });
   const painted = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     painted.call(mat, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
+    if (seasonal) {
+      const u = seasonUniforms;
+      Object.assign(shader.uniforms, {
+        uFlowerDensity: u.uFlowerDensity,
+        uSnowCover: u.uSnowCover,
+        uSeasonTint: head ? u.uPetalTint : u.uStemTint,
+        uSeasonMix: head ? u.uPetalMix : u.uStemMix,
+      });
+    }
+    const defines = (head ? '#define FLOWER_HEAD\n' : '') + (seasonal ? '#define FLOWER_SEASON\n' : '');
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', (head ? '#define FLOWER_HEAD\n' : '') + VERT_PARS)
+      .replace('#include <common>', defines + VERT_PARS)
       .replace('#include <begin_vertex>', VERT_BEGIN);
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', FRAG_NORMAL);
+    const seasonColor = seasonal ? SEASON_FRAG_COLOR : '';
     if (head) {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', HEAD_FRAG_PARS)
-        .replace('#include <color_fragment>', HEAD_FRAG_COLOR);
+        .replace('#include <common>', HEAD_FRAG_PARS + (seasonal ? SEASON_FRAG_PARS : ''))
+        .replace('#include <color_fragment>', HEAD_FRAG_COLOR + seasonColor);
+    } else if (seasonal) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + SEASON_FRAG_PARS)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + seasonColor);
     }
   };
-  mat.customProgramCacheKey = () => (head ? 'painted-flower-head' : 'painted-flower');
+  const key = (head ? 'painted-flower-head' : 'painted-flower') + (seasonal ? '-season' : '');
+  mat.customProgramCacheKey = () => key;
   return mat;
 }
 
@@ -130,8 +170,11 @@ export interface FlowerPatch {
   count?: number;
 }
 
-/** Flower patches around the given centres: one InstancedMesh for stems and one for heads, shared by all patches. */
-export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: number): Flowers {
+/**
+ * Flower patches around the given centres: one InstancedMesh for stems and one for heads, shared by all patches.
+ * `seasonal` (the grassland's meadows) lets the L6 season thin, tint and hide them.
+ */
+export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: number, opts: { seasonal?: boolean } = {}): Flowers {
   const rand = mulberry32(seed);
   const uniforms = {
     uTime: { value: 0 },
@@ -145,8 +188,9 @@ export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: 
   };
   const stemGeo = createStemGeometry();
   const headGeo = createHeadGeometry();
-  const stemMat = createFlowerMaterial(STEM_COLOR, uniforms);
-  const headMat = createFlowerMaterial(0xffffff, uniforms, true);
+  const seasonal = opts.seasonal ?? false;
+  const stemMat = createFlowerMaterial(STEM_COLOR, uniforms, false, seasonal);
+  const headMat = createFlowerMaterial(0xffffff, uniforms, true, seasonal);
 
   let max = 0;
   for (const c of centers) max += c.count ?? FLOWERS.perPatchMax;

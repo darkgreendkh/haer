@@ -1,4 +1,5 @@
 import { LOAD_FAILED_TEXT } from '../core/SceneManager';
+import type { SeasonPreference } from '../core/season';
 import { activeComfort, type ComfortSettings } from '../core/settings';
 import type { WorldTitle } from './worldTitles';
 
@@ -54,6 +55,8 @@ export class Hud {
   private readonly pause: HTMLDivElement;
   private readonly pauseTitle: HTMLDivElement;
   private readonly pauseWelcome: HTMLDivElement;
+  private readonly pauseSeason: HTMLDivElement;
+  private readonly seasonButtons: Array<{ pref: SeasonPreference; btn: HTMLButtonElement }> = [];
   private readonly pauseSub: HTMLDivElement;
   private readonly pauseCard: HTMLDivElement;
   private readonly pauseKeys: HTMLDivElement;
@@ -79,6 +82,7 @@ export class Hud {
   private paused = false;
   private hasEntered = false;
   private returningVisitor = false;
+  private seasonLineSet = false;
   private crosshairEnabled = true;
   private uiQuiet = false;
   private promptActive = false;
@@ -100,6 +104,12 @@ export class Hud {
       fontSize: '14px', letterSpacing: '0.24em', color: INK_MUTED, display: 'none',
     });
     this.pauseWelcome.textContent = WELCOME_BACK_TEXT;
+
+    // L6: one quiet line on the entry page saying what time of year the meadow is in.
+    this.pauseSeason = document.createElement('div');
+    Object.assign(this.pauseSeason.style, {
+      fontSize: '14px', letterSpacing: '0.24em', color: INK_MUTED, display: 'none',
+    });
 
     this.pauseTitle = document.createElement('div');
     Object.assign(this.pauseTitle.style, {
@@ -206,6 +216,36 @@ export class Hud {
     this.speedInput = speed.input;
     this.speedValue = speed.val;
 
+    // L6: the meadow's season follows the calendar unless one is pinned here.
+    const seasonRow = document.createElement('div');
+    Object.assign(seasonRow.style, {
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+      fontSize: '13px', color: INK_MUTED,
+    });
+    const seasonText = document.createElement('span');
+    seasonText.textContent = '草原的季节';
+    const seasonPills = document.createElement('div');
+    Object.assign(seasonPills.style, { display: 'flex', gap: '4px' });
+    const seasonChoices: Array<[SeasonPreference, string]> = [
+      ['auto', '随日历'], ['spring', '春'], ['summer', '夏'], ['autumn', '秋'], ['winter', '冬'],
+    ];
+    for (const [pref, label] of seasonChoices) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.dataset.season = pref;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.markSeason(pref);
+        this.callbacks.onComfortChange?.({ season: pref });
+      });
+      this.seasonButtons.push({ pref, btn });
+      seasonPills.appendChild(btn);
+    }
+    seasonRow.append(seasonText, seasonPills);
+    this.pauseCard.appendChild(seasonRow);
+    this.markSeason(activeComfort.season);
+
     const reducedRow = document.createElement('label');
     Object.assign(reducedRow.style, {
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -246,7 +286,7 @@ export class Hud {
       color: 'rgba(116, 99, 78, 0.78)', display: 'none',
     });
     this.pauseKeys.textContent = PAUSE_KEYS;
-    this.pause.append(this.pauseWelcome, this.pauseTitle, this.pauseSub, this.pauseCard, this.pauseKeys);
+    this.pause.append(this.pauseWelcome, this.pauseSeason, this.pauseTitle, this.pauseSub, this.pauseCard, this.pauseKeys);
     this.renderPauseCopy();
     root.appendChild(this.pause);
 
@@ -365,6 +405,27 @@ export class Hud {
     this.speedValue.textContent = `${c.walkSpeed.toFixed(1)} m/s`;
     this.reducedInput.checked = c.reducedMotion;
     this.inscriptionInput.checked = c.showInscriptions;
+    this.markSeason(c.season);
+  }
+
+  /** L6: the entry page's season line ("此刻草原正值初冬"); null hides it. */
+  setSeasonLine(text: string | null): void {
+    this.pauseSeason.textContent = text ?? '';
+    this.seasonLineSet = text !== null;
+    this.renderPauseCopy();
+  }
+
+  private markSeason(pref: SeasonPreference): void {
+    for (const { pref: p, btn } of this.seasonButtons) {
+      const on = p === pref;
+      Object.assign(btn.style, {
+        padding: '2px 9px', borderRadius: '999px', cursor: 'pointer',
+        fontFamily: SERIF_FONT, fontSize: '12px', letterSpacing: '0.06em',
+        border: on ? '1px solid #6b573f' : '1px solid rgba(116, 99, 78, 0.3)',
+        background: on ? '#5c4b37' : 'rgba(244, 236, 216, 0.7)',
+        color: on ? '#fbf6ea' : INK_PRIMARY,
+      });
+    }
   }
 
   /** M2: a quiet "欢迎回来" on the entry page, optionally naming where the last walk ended. */
@@ -448,12 +509,14 @@ export class Hud {
   private renderPauseCopy(): void {
     if (this.hasEntered) {
       this.pauseWelcome.style.display = 'none';
+      this.pauseSeason.style.display = 'none';
       this.pauseTitle.textContent = PAUSE_TITLE;
       this.pauseSub.textContent = PAUSE_SUB;
       this.pauseCard.style.display = 'flex';
       this.pauseKeys.style.display = 'block';
     } else {
       this.pauseWelcome.style.display = this.returningVisitor ? 'block' : 'none';
+      this.pauseSeason.style.display = this.seasonLineSet ? 'block' : 'none';
       this.pauseTitle.textContent = ENTRY_TITLE;
       this.pauseSub.textContent = ENTRY_CTA;
       this.pauseCard.style.display = 'none';
