@@ -1,46 +1,76 @@
 import { LOAD_FAILED_TEXT } from '../core/SceneManager';
+import { activeComfort, type ComfortSettings } from '../core/settings';
+import type { WorldTitle } from './worldTitles';
 
 export const LOADING_TEXT = '正在展开草原…';
 export const LOADING_Z = '1500';
 export const ENTRY_TITLE = '会走路的魔法城堡';
 export const ENTRY_CTA = '点一下，走进去';
+export const WELCOME_BACK_TEXT = '欢迎回来';
 const PAUSE_TITLE = '暂歇片刻';
-const PAUSE_SUB = '点击画面继续漫步';
+const PAUSE_SUB = '点击空白处继续漫步';
 const PAUSE_KEYS = 'WASD 漫步 · 鼠标 环视 · E 互动 · Shift 轻跑 · Esc 暂停';
 
 const SERIF_FONT = '"LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", Georgia, serif';
 const PAPER_BG = 'radial-gradient(ellipse at 50% 48%, #f8f1e0 0%, #f4ecd8 62%, #e6d8be 100%)';
-const PAPER_VEIL = 'radial-gradient(ellipse at 50% 48%, rgba(248, 241, 224, 0.72) 0%, rgba(244, 236, 216, 0.84) 100%)';
+const PAPER_VEIL = 'radial-gradient(ellipse at 50% 48%, rgba(248, 241, 224, 0.72) 0%, rgba(244, 236, 216, 0.86) 100%)';
 const INK_PRIMARY = '#3f3222';
 const INK_MUTED = '#74634e';
+
+export interface HudCallbacks {
+  onResume?: () => void;
+  onReturnToDoor?: () => void;
+  onComfortChange?: (patch: Partial<ComfortSettings>) => void;
+}
 
 export class Hud {
   private readonly pause: HTMLDivElement;
   private readonly pauseTitle: HTMLDivElement;
+  private readonly pauseWelcome: HTMLDivElement;
   private readonly pauseSub: HTMLDivElement;
+  private readonly pauseCard: HTMLDivElement;
   private readonly pauseKeys: HTMLDivElement;
   private readonly loading: HTMLDivElement;
   private readonly loadingLabel: HTMLSpanElement;
   private readonly prompt: HTMLDivElement;
   private readonly hint: HTMLDivElement;
+  private readonly worldTitle: HTMLDivElement;
+  private readonly worldTitleName: HTMLDivElement;
+  private readonly worldTitleSub: HTMLDivElement;
   private readonly crosshair: HTMLDivElement;
+  private readonly fovInput: HTMLInputElement;
+  private readonly fovValue: HTMLSpanElement;
+  private readonly sensInput: HTMLInputElement;
+  private readonly sensValue: HTMLSpanElement;
+  private readonly speedInput: HTMLInputElement;
+  private readonly speedValue: HTMLSpanElement;
+  private readonly reducedInput: HTMLInputElement;
+
+  private callbacks: HudCallbacks = {};
   private paused = false;
   private hasEntered = false;
+  private returningVisitor = false;
   private crosshairEnabled = true;
   private uiQuiet = false;
   private promptActive = false;
 
   constructor(root: HTMLElement) {
-    // Child 0: Entry / pause paper veil (E1, E3)
+    // Child 0: Entry / pause paper veil (E1, E3, C1, W5)
     this.pause = document.createElement('div');
     this.pause.dataset.hud = 'pause';
     Object.assign(this.pause.style, {
       position: 'fixed', inset: '0', display: 'none', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center', gap: '14px',
+      alignItems: 'center', justifyContent: 'center', gap: '12px',
       pointerEvents: 'none', zIndex: '500', background: PAPER_VEIL,
       backdropFilter: 'blur(3px)', color: INK_PRIMARY, fontFamily: SERIF_FONT,
       textAlign: 'center', transition: 'opacity 500ms ease',
     });
+
+    this.pauseWelcome = document.createElement('div');
+    Object.assign(this.pauseWelcome.style, {
+      fontSize: '14px', letterSpacing: '0.24em', color: INK_MUTED, display: 'none',
+    });
+    this.pauseWelcome.textContent = WELCOME_BACK_TEXT;
 
     this.pauseTitle = document.createElement('div');
     Object.assign(this.pauseTitle.style, {
@@ -52,13 +82,116 @@ export class Hud {
       fontSize: '16px', letterSpacing: '0.16em', color: INK_MUTED,
       animation: 'haer-breathe 4.2s ease-in-out infinite',
     });
+
+    // Paper comfort-settings card shown only when pausing after entering (C1 + W5)
+    this.pauseCard = document.createElement('div');
+    this.pauseCard.dataset.hud = 'comfort-card';
+    Object.assign(this.pauseCard.style, {
+      display: 'none', flexDirection: 'column', gap: '12px',
+      marginTop: '10px', padding: '18px 24px', minWidth: '290px',
+      borderRadius: '14px', background: 'rgba(251, 246, 234, 0.92)',
+      border: '1px solid rgba(116, 99, 78, 0.24)',
+      boxShadow: '0 8px 28px rgba(63, 50, 34, 0.12)',
+      pointerEvents: 'auto', textAlign: 'left',
+    });
+    // Prevent clicks inside the settings card from immediately locking pointer lock.
+    this.pauseCard.addEventListener('click', (e) => e.stopPropagation());
+
+    const actionsRow = document.createElement('div');
+    Object.assign(actionsRow.style, { display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '4px' });
+    const makeBtn = (label: string, primary: boolean, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      Object.assign(btn.style, {
+        flex: '1', padding: '7px 14px', borderRadius: '999px', cursor: 'pointer',
+        fontFamily: SERIF_FONT, fontSize: '14px', letterSpacing: '0.1em',
+        border: primary ? '1px solid #6b573f' : '1px solid rgba(116, 99, 78, 0.35)',
+        background: primary ? '#5c4b37' : 'rgba(244, 236, 216, 0.7)',
+        color: primary ? '#fbf6ea' : INK_PRIMARY,
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onClick();
+      });
+      return btn;
+    };
+    actionsRow.append(
+      makeBtn('继续漫步', true, () => this.callbacks.onResume?.()),
+      makeBtn('回到门口', false, () => this.callbacks.onReturnToDoor?.()),
+    );
+    this.pauseCard.appendChild(actionsRow);
+
+    const makeSlider = (label: string, min: number, max: number, step: number, value: number, fmt: (v: number) => string, onChange: (v: number) => void) => {
+      const row = document.createElement('label');
+      Object.assign(row.style, { display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px', color: INK_MUTED });
+      const top = document.createElement('div');
+      Object.assign(top.style, { display: 'flex', justifyContent: 'space-between' });
+      const title = document.createElement('span');
+      title.textContent = label;
+      const val = document.createElement('span');
+      val.textContent = fmt(value);
+      val.style.color = INK_PRIMARY;
+      top.append(title, val);
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = String(min);
+      input.max = String(max);
+      input.step = String(step);
+      input.value = String(value);
+      input.style.accentColor = '#7d684d';
+      input.addEventListener('input', () => {
+        const num = Number(input.value);
+        val.textContent = fmt(num);
+        onChange(num);
+      });
+      row.append(top, input);
+      this.pauseCard.appendChild(row);
+      return { input, val };
+    };
+
+    const fov = makeSlider('视野角度', 60, 90, 1, activeComfort.fovDeg, (v) => `${Math.round(v)}°`, (v) =>
+      this.callbacks.onComfortChange?.({ fovDeg: v }),
+    );
+    this.fovInput = fov.input;
+    this.fovValue = fov.val;
+
+    const sens = makeSlider('鼠标灵敏度', 0.5, 1.8, 0.05, activeComfort.mouseSensitivityScale, (v) => `${v.toFixed(2)}×`, (v) =>
+      this.callbacks.onComfortChange?.({ mouseSensitivityScale: v }),
+    );
+    this.sensInput = sens.input;
+    this.sensValue = sens.val;
+
+    const speed = makeSlider('漫步步速', 2.0, 4.0, 0.1, activeComfort.walkSpeed, (v) => `${v.toFixed(1)} m/s`, (v) =>
+      this.callbacks.onComfortChange?.({ walkSpeed: v }),
+    );
+    this.speedInput = speed.input;
+    this.speedValue = speed.val;
+
+    const reducedRow = document.createElement('label');
+    Object.assign(reducedRow.style, {
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      fontSize: '13px', color: INK_MUTED, marginTop: '2px', cursor: 'pointer',
+    });
+    const reducedText = document.createElement('span');
+    reducedText.textContent = '减少动态（关闭光束与缓推镜头）';
+    this.reducedInput = document.createElement('input');
+    this.reducedInput.type = 'checkbox';
+    this.reducedInput.checked = activeComfort.reducedMotion;
+    this.reducedInput.style.accentColor = '#7d684d';
+    this.reducedInput.addEventListener('change', () => {
+      this.callbacks.onComfortChange?.({ reducedMotion: this.reducedInput.checked });
+    });
+    reducedRow.append(reducedText, this.reducedInput);
+    this.pauseCard.appendChild(reducedRow);
+
     this.pauseKeys = document.createElement('div');
     Object.assign(this.pauseKeys.style, {
-      marginTop: '24px', fontSize: '13px', letterSpacing: '0.08em',
+      marginTop: '14px', fontSize: '13px', letterSpacing: '0.08em',
       color: 'rgba(116, 99, 78, 0.78)', display: 'none',
     });
     this.pauseKeys.textContent = PAUSE_KEYS;
-    this.pause.append(this.pauseTitle, this.pauseSub, this.pauseKeys);
+    this.pause.append(this.pauseWelcome, this.pauseTitle, this.pauseSub, this.pauseCard, this.pauseKeys);
     this.renderPauseCopy();
     root.appendChild(this.pause);
 
@@ -112,6 +245,26 @@ export class Hud {
     });
     root.appendChild(this.hint);
 
+    // Child 4: First-arrival world name reveal (E4)
+    this.worldTitle = document.createElement('div');
+    this.worldTitle.dataset.hud = 'world-title';
+    Object.assign(this.worldTitle.style, {
+      position: 'fixed', left: '50%', bottom: '82px', transform: 'translateX(-50%)',
+      display: 'none', flexDirection: 'column', alignItems: 'center', gap: '4px',
+      pointerEvents: 'none', zIndex: '390',
+      padding: '10px 26px', borderRadius: '14px',
+      background: 'rgba(248, 241, 224, 0.74)',
+      border: '1px solid rgba(116, 99, 78, 0.18)',
+      color: INK_PRIMARY, fontFamily: SERIF_FONT,
+      opacity: '0', transition: 'opacity 900ms ease',
+    });
+    this.worldTitleName = document.createElement('div');
+    Object.assign(this.worldTitleName.style, { fontSize: '20px', letterSpacing: '0.22em' });
+    this.worldTitleSub = document.createElement('div');
+    Object.assign(this.worldTitleSub.style, { fontSize: '13px', letterSpacing: '0.14em', color: INK_MUTED });
+    this.worldTitle.append(this.worldTitleName, this.worldTitleSub);
+    root.appendChild(this.worldTitle);
+
     // Last child: Near-transparent resting crosshair that gently wakes up on targets (C5)
     this.crosshair = document.createElement('div');
     this.crosshair.dataset.hud = 'crosshair';
@@ -127,7 +280,26 @@ export class Hud {
     this.updateCrosshair();
   }
 
-  /** Marks that the player has stepped into the painting at least once; later pauses show the compact pause copy. */
+  setCallbacks(callbacks: HudCallbacks): void {
+    this.callbacks = callbacks;
+  }
+
+  syncComfort(c: ComfortSettings): void {
+    this.fovInput.value = String(c.fovDeg);
+    this.fovValue.textContent = `${Math.round(c.fovDeg)}°`;
+    this.sensInput.value = String(c.mouseSensitivityScale);
+    this.sensValue.textContent = `${c.mouseSensitivityScale.toFixed(2)}×`;
+    this.speedInput.value = String(c.walkSpeed);
+    this.speedValue.textContent = `${c.walkSpeed.toFixed(1)} m/s`;
+    this.reducedInput.checked = c.reducedMotion;
+  }
+
+  setReturningVisitor(returning: boolean): void {
+    this.returningVisitor = returning;
+    this.renderPauseCopy();
+  }
+
+  /** Marks that the player has stepped into the painting at least once; later pauses show the comfort card. */
   markEntered(): void {
     if (this.hasEntered) return;
     this.hasEntered = true;
@@ -169,11 +341,27 @@ export class Hud {
     }
   }
 
+  /** Soft first-arrival world name reveal (E4). */
+  setWorldTitle(title: WorldTitle | null): void {
+    if (title === null || this.uiQuiet) {
+      this.worldTitle.style.opacity = '0';
+      this.worldTitle.style.display = 'none';
+    } else {
+      this.worldTitleName.textContent = title.name;
+      this.worldTitleSub.textContent = title.subtitle;
+      this.worldTitle.style.display = 'flex';
+      this.worldTitle.style.opacity = '1';
+    }
+  }
+
   /** Hides even the resting crosshair & hints when sitting quietly for a full minute (W4, C5). */
   setUiQuiet(quiet: boolean): void {
     if (this.uiQuiet === quiet) return;
     this.uiQuiet = quiet;
-    if (quiet) this.setHint(null);
+    if (quiet) {
+      this.setHint(null);
+      this.setWorldTitle(null);
+    }
     this.updateCrosshair();
   }
 
@@ -185,12 +373,16 @@ export class Hud {
 
   private renderPauseCopy(): void {
     if (this.hasEntered) {
+      this.pauseWelcome.style.display = 'none';
       this.pauseTitle.textContent = PAUSE_TITLE;
       this.pauseSub.textContent = PAUSE_SUB;
+      this.pauseCard.style.display = 'flex';
       this.pauseKeys.style.display = 'block';
     } else {
+      this.pauseWelcome.style.display = this.returningVisitor ? 'block' : 'none';
       this.pauseTitle.textContent = ENTRY_TITLE;
       this.pauseSub.textContent = ENTRY_CTA;
+      this.pauseCard.style.display = 'none';
       this.pauseKeys.style.display = 'none';
     }
   }

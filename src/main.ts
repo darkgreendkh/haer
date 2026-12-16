@@ -1,4 +1,5 @@
 import { Vector2, Vector3 } from 'three';
+import { RENDER, WORLD } from './config';
 import { BreathRhythm } from './core/BreathRhythm';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
@@ -6,27 +7,59 @@ import type { FrameContext, GameScene, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
+import {
+  applyComfortSettings,
+  loadComfortSettings,
+  loadWorldMemory,
+  patchWorldMemory,
+  saveComfortSettings,
+  type ComfortSettings,
+} from './core/settings';
 import { updateGlobalWind } from './core/WindField';
 import { yieldFrame } from './core/yieldFrame';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { initPhysics } from './physics/PhysicsWorld';
 import { PlayerController } from './player/PlayerController';
 import { PortalSystem } from './portal/PortalSystem';
+import { AdaptiveQuality } from './render/AdaptiveQuality';
 import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
+import { GrasslandScene } from './scenes/grassland/GrasslandScene';
 import { registerScenes } from './scenes/registry';
 import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
 import { IntroCamera } from './ui/introCamera';
 import { OnboardingHints } from './ui/Onboarding';
+import { WorldTitleTracker } from './ui/worldTitles';
 
 const NO_INTERACTABLES: readonly never[] = [];
+
+/** W5: gentle speed softening near the grassland's distant rim so you never slam into an invisible wall. */
+function softBoundaryScale(sceneId: string, pos: Vector3, yaw: number, forward: number, right: number): number {
+  if (sceneId !== 'grassland') return 1;
+  const r = Math.hypot(pos.x, pos.z);
+  const softStart = WORLD.playableRadius - 35;
+  if (r <= softStart) return 1;
+  // Only cushion outward motion; turning back toward the meadow stays full speed.
+  const vx = -Math.sin(yaw) * forward + Math.cos(yaw) * right;
+  const vz = -Math.cos(yaw) * forward - Math.sin(yaw) * right;
+  const outward = (vx * pos.x + vz * pos.z) / Math.max(r, 1);
+  if (outward <= 0) return 1;
+  const t = Math.min(1, (r - softStart) / 35);
+  return 1 - t * 0.65;
+}
 
 async function boot(hud: Hud): Promise<void> {
   await initPhysics();
   const params = parseParams(window.location.search);
   applyStyle(STYLE_PRESETS[params.style]);
+
+  // C1 & M2: restore saved comfort preferences and returning-visitor greeting.
+  const comfort = loadComfortSettings();
+  const memory = loadWorldMemory();
+  hud.syncComfort(comfort);
+  if (memory.visited) hud.setReturningVisitor(true);
 
   const canvas = document.getElementById('app') as HTMLCanvasElement;
   const engine = new Engine(canvas);
@@ -35,18 +68,30 @@ async function boot(hud: Hud): Promise<void> {
   const player = new PlayerController(engine.camera);
   const postfx = new PostFX(engine.renderer, engine.camera);
   const portals = new PortalSystem(engine.renderer);
-  const initSize = engine.renderer.getSize(new Vector2());
-  portals.setSize(initSize.x, initSize.y, engine.renderer.getPixelRatio());
+  const adaptive = new AdaptiveQuality();
   const interaction = new InteractionSystem(hud);
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
   const intro = new IntroCamera();
   const onboarding = new OnboardingHints();
   const breath = new BreathRhythm();
+  const titles = new WorldTitleTracker();
 
-  engine.onResize((w, h) => {
-    postfx.setSize(w, h);
-    portals.setSize(w, h, engine.renderer.getPixelRatio());
-  });
+  const applyCameraFov = (fovDeg: number) => {
+    engine.camera.fov = fovDeg;
+    engine.camera.updateProjectionMatrix();
+  };
+  applyCameraFov(comfort.fovDeg);
+
+  const applyQuality = () => {
+    const q = adaptive.current;
+    const pr = Math.min(window.devicePixelRatio || 1, RENDER.maxPixelRatio) * q.pixelRatioScale;
+    engine.renderer.setPixelRatio(pr);
+    const sz = engine.renderer.getSize(new Vector2());
+    postfx.setSize(sz.x, sz.y);
+    portals.setSize(sz.x, sz.y, pr, q.portalRtScale);
+  };
+  applyQuality();
+  engine.onResize(() => applyQuality());
 
   const stillFeet = new Vector3();
   const frame: FrameContext = {
@@ -87,8 +132,15 @@ async function boot(hud: Hud): Promise<void> {
     ...scene.debugHooks?.(player),
   });
 
-  let introPending = !params.still;
+  const syncSceneComfort = (scene: GameScene | null, c: ComfortSettings) => {
+    if (scene instanceof GrasslandScene) scene.setReducedMotion(c.reducedMotion);
+  };
+  const todRaw = new URLSearchParams(window.location.search).get('tod');
+  const initialTod = todRaw !== null && Number.isFinite(Number(todRaw)) ? Number(todRaw) : null;
+
+  let introPending = !params.still && !comfort.reducedMotion;
   let enteredOnce = false;
+  let firstSceneLoaded = false;
 
   manager = new SceneManager({
     fader,
@@ -102,6 +154,12 @@ async function boot(hud: Hud): Promise<void> {
       player.attach(scene.physics, spawn);
       portals.resetCrossing(player.position);
       postfx.setColorScript(scene.id, true);
+      syncSceneComfort(scene, loadComfortSettings());
+      if (initialTod !== null && scene instanceof GrasslandScene) scene.setTimeOfDay(initialTod);
+      // E4: reveal poetic world title on first arrival (skip silent initial boot screen).
+      const silent = !firstSceneLoaded || params.still;
+      firstSceneLoaded = true;
+      hud.setWorldTitle(titles.onArrive(scene.id, silent));
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
@@ -122,6 +180,8 @@ async function boot(hud: Hud): Promise<void> {
       breath.reset();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
       postfx.setColorScript(scene.id, false);
+      syncSceneComfort(scene, loadComfortSettings());
+      if (!params.still) hud.setWorldTitle(titles.onArrive(scene.id, false));
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
   });
@@ -136,13 +196,31 @@ async function boot(hud: Hud): Promise<void> {
     hud.setCrosshairEnabled(false);
   } else {
     hud.setPaused(true);
+    hud.setCallbacks({
+      onResume: () => { if (!input.locked) input.requestLock(); },
+      onReturnToDoor: () => {
+        const cur = manager.current;
+        if (!cur) return;
+        const spawn = cur.getSpawn('default');
+        player.teleport(spawn.position, spawn.yaw);
+        portals.resetCrossing(player.position);
+        if (!input.locked) input.requestLock();
+      },
+      onComfortChange: (patch) => {
+        const next = applyComfortSettings(patch);
+        saveComfortSettings(next);
+        applyCameraFov(next.fovDeg);
+        syncSceneComfort(manager.current, next);
+      },
+    });
     input.onLockChange((locked) => {
       hud.setPaused(!locked);
       if (locked) {
         if (!enteredOnce) {
           enteredOnce = true;
           hud.markEntered();
-          // E2: gentle opening gaze lift on the very first entry into the grassland.
+          patchWorldMemory({ visited: true });
+          // E2: gentle opening gaze lift on the very first entry into the grassland (unless reducedMotion).
           if (introPending && manager.current?.id === 'grassland') {
             introPending = false;
             intro.start(engine.camera.position, player.yaw);
@@ -164,6 +242,11 @@ async function boot(hud: Hud): Promise<void> {
     let cur = manager.current;
     if (!cur) return;
 
+    // C4: quietly adapt resolution / portal scale on sustained slow frames.
+    if (!params.still && adaptive.update(dt).changed) {
+      applyQuality();
+    }
+
     const breathState = breath.update(dt, !params.still && player.sitting);
     const windFrame = updateGlobalWind(elapsed, breathState);
     postfx.update(dt, elapsed);
@@ -182,7 +265,8 @@ async function boot(hud: Hud): Promise<void> {
         }
         cur.physics.step(dt);
       } else {
-        player.update(dt, move, look, playing);
+        const speedScale = softBoundaryScale(cur.id, player.position, player.yaw, move.forward, move.right);
+        player.update(dt, move, look, playing, speedScale);
         cur.physics.step(dt);
         if (!player.sitting) {
           const crossing = portals.checkCrossing(cur, player.position, player.yaw, resident);
@@ -194,6 +278,7 @@ async function boot(hud: Hud): Promise<void> {
       }
 
       hud.setUiQuiet(player.quietSitting);
+      hud.setWorldTitle(titles.update(dt));
       const hintText = onboarding.update({
         dt,
         playing,

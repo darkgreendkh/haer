@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PORTAL, RAINGARDEN } from '../../config';
+import { loadWorldMemory, patchWorldMemory } from '../../core/settings';
 import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
 import { Pulse, Spinner, Toggle } from '../../interact/behaviours';
@@ -625,11 +626,13 @@ function buildGardenLamps(layout: RaingardenLayout): PropPart {
   sw.add(leverPivot);
   object.add(sw);
 
-  const lever = new Toggle(0.15, false);
-  let lit = false;
+  const savedLamps = loadWorldMemory().raingardenLamps;
+  const lever = new Toggle(0.15, savedLamps);
+  let lit = savedLamps;
   const LEVER_OFF = Math.PI - 0.5;
   const LEVER_ON = 0.5;
-  leverPivot.rotation.x = LEVER_OFF;
+  leverPivot.rotation.x = lit ? LEVER_ON : LEVER_OFF;
+  if (lit) glassMat.color.copy(LAMP_ON);
   return {
     object,
     interactables: [{
@@ -639,6 +642,7 @@ function buildGardenLamps(layout: RaingardenLayout): PropPart {
         lit = !lit;
         lever.toggle();
         glassMat.color.copy(lit ? LAMP_ON : LAMP_OFF);
+        patchWorldMemory({ raingardenLamps: lit });
       },
     }],
     colliders,

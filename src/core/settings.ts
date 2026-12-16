@@ -1,0 +1,136 @@
+import { PLAYER } from '../config';
+
+const SETTINGS_KEY = 'haer:comfort:v1';
+const MEMORY_KEY = 'haer:memory:v1';
+
+export interface ComfortSettings {
+  /** Camera vertical FOV in degrees (60..90). */
+  fovDeg: number;
+  /** Multiplier on PLAYER.mouseSensitivity (0.5..1.8). */
+  mouseSensitivityScale: number;
+  /** Strolling walk speed in m/s (2.0..4.0). */
+  walkSpeed: number;
+  /** Disables opening camera glide, light shafts, and calms foliage waves. */
+  reducedMotion: boolean;
+}
+
+export const DEFAULT_COMFORT: ComfortSettings = {
+  fovDeg: PLAYER.fovDeg,
+  mouseSensitivityScale: 1,
+  walkSpeed: PLAYER.walkSpeed,
+  reducedMotion: false,
+};
+
+/** Live mutable comfort settings read by movement & camera without plumbing through every helper. */
+export const activeComfort: ComfortSettings = { ...DEFAULT_COMFORT };
+
+/** Shared uniform read by grass/foliage shaders to calm waves when reducedMotion is enabled. */
+export const comfortUniforms = {
+  uMotionScale: { value: 1 },
+};
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
+}
+
+export function sanitizeComfort(raw: Partial<ComfortSettings> | null | undefined): ComfortSettings {
+  return {
+    fovDeg: clamp(raw?.fovDeg ?? DEFAULT_COMFORT.fovDeg, 60, 90),
+    mouseSensitivityScale: clamp(raw?.mouseSensitivityScale ?? DEFAULT_COMFORT.mouseSensitivityScale, 0.5, 1.8),
+    walkSpeed: clamp(raw?.walkSpeed ?? DEFAULT_COMFORT.walkSpeed, 2.0, 4.0),
+    reducedMotion: Boolean(raw?.reducedMotion ?? DEFAULT_COMFORT.reducedMotion),
+  };
+}
+
+export function applyComfortSettings(next: Partial<ComfortSettings>): ComfortSettings {
+  const clean = sanitizeComfort({ ...activeComfort, ...next });
+  Object.assign(activeComfort, clean);
+  comfortUniforms.uMotionScale.value = clean.reducedMotion ? 0.3 : 1;
+  return clean;
+}
+
+function getStorage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadComfortSettings(storage: Storage | null = getStorage()): ComfortSettings {
+  if (!storage) return applyComfortSettings(DEFAULT_COMFORT);
+  try {
+    const text = storage.getItem(SETTINGS_KEY);
+    if (!text) return applyComfortSettings(DEFAULT_COMFORT);
+    return applyComfortSettings(JSON.parse(text) as Partial<ComfortSettings>);
+  } catch {
+    return applyComfortSettings(DEFAULT_COMFORT);
+  }
+}
+
+export function saveComfortSettings(settings: ComfortSettings, storage: Storage | null = getStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(SETTINGS_KEY, JSON.stringify(sanitizeComfort(settings)));
+  } catch {
+    /* ignore quota or private-mode errors */
+  }
+}
+
+// ============================================================================
+// M2: Quiet traces left in the world (no save UI, no counters, just gentle memory)
+// ============================================================================
+
+export interface WorldMemory {
+  visited: boolean;
+  starlakeLanterns: boolean[];
+  raingardenLamps: boolean;
+  snowpeakLantern: boolean;
+  snowpeakCairn: number;
+  snowpeakSnowman: number;
+}
+
+export function emptyWorldMemory(): WorldMemory {
+  return {
+    visited: false,
+    starlakeLanterns: [false, false, false, false],
+    raingardenLamps: false,
+    snowpeakLantern: false,
+    snowpeakCairn: 0,
+    snowpeakSnowman: 0,
+  };
+}
+
+export function loadWorldMemory(storage: Storage | null = getStorage()): WorldMemory {
+  const base = emptyWorldMemory();
+  if (!storage) return base;
+  try {
+    const raw = storage.getItem(MEMORY_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<WorldMemory>;
+    return {
+      visited: Boolean(parsed.visited),
+      starlakeLanterns: Array.isArray(parsed.starlakeLanterns) && parsed.starlakeLanterns.length === 4
+        ? parsed.starlakeLanterns.map(Boolean)
+        : base.starlakeLanterns,
+      raingardenLamps: Boolean(parsed.raingardenLamps),
+      snowpeakLantern: Boolean(parsed.snowpeakLantern),
+      snowpeakCairn: clamp(Math.floor(parsed.snowpeakCairn ?? 0), 0, 5),
+      snowpeakSnowman: clamp(Math.floor(parsed.snowpeakSnowman ?? 0), 0, 3),
+    };
+  } catch {
+    return base;
+  }
+}
+
+export function patchWorldMemory(patch: Partial<WorldMemory>, storage: Storage | null = getStorage()): WorldMemory {
+  const next: WorldMemory = { ...loadWorldMemory(storage), ...patch };
+  if (storage) {
+    try {
+      storage.setItem(MEMORY_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }
+  return next;
+}

@@ -203,7 +203,7 @@ export class PlayerController {
   }
 
   /** Does not step the physics world; the main loop does that after this call. */
-  update(dt: number, input: MoveInput, look: { dx: number; dy: number }, enabled: boolean): void {
+  update(dt: number, input: MoveInput, look: { dx: number; dy: number }, enabled: boolean, speedScale = 1): void {
     const { body, collider, controller } = this;
     if (!body || !collider || !controller) return;
 
@@ -222,8 +222,8 @@ export class PlayerController {
       this.camYaw = smoothAngle(this.camYaw, this.yawRad, dt, PLAYER.lookSmooth);
       this.camPitch = smoothAngle(this.camPitch, this.pitchRad, dt, PLAYER.lookSmooth);
       const v = desiredHorizontalVelocity(input, this.yawRad);
-      desiredX = v.x;
-      desiredZ = v.z;
+      desiredX = v.x * speedScale;
+      desiredZ = v.z * speedScale;
     }
 
     if (enabled) {

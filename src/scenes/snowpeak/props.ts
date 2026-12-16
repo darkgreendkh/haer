@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SNOWPEAK } from '../../config';
 import { mulberry32 } from '../../core/random';
+import { loadWorldMemory, patchWorldMemory } from '../../core/settings';
 import type { Interactable } from '../../interact/Interactable';
 import { Toggle } from '../../interact/behaviours';
 import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
@@ -437,7 +438,8 @@ function buildCairn(layout: SnowpeakLayout): PropPart {
   });
 
   const ages = stones.map(() => Infinity);
-  let placed = 0;
+  let placed = Math.min(CAIRN_MAX, loadWorldMemory().snowpeakCairn);
+  for (let k = 0; k < placed; k++) setShown(stones[k], true);
   return {
     object: cairn,
     interactables: [{
@@ -448,6 +450,7 @@ function buildCairn(layout: SnowpeakLayout): PropPart {
         setShown(stones[placed], true);
         ages[placed] = 0;
         placed++;
+        patchWorldMemory({ snowpeakCairn: placed });
       },
     }],
     colliders: [{ center: [cx, gy + 0.35, cz], size: [0.6, 0.7, 0.6] }],
@@ -500,7 +503,8 @@ function buildLantern(layout: SnowpeakLayout): PropPart {
   lantern.add(body);
 
   const sway = cappedSwing(1.1, 1.6, 0.12);
-  let lit = false;
+  let lit = loadWorldMemory().snowpeakLantern;
+  if (lit) glassMat.color.copy(LANTERN_ON);
   return {
     object: lantern,
     interactables: [{
@@ -510,6 +514,7 @@ function buildLantern(layout: SnowpeakLayout): PropPart {
         lit = !lit;
         glassMat.color.copy(lit ? LANTERN_ON : LANTERN_OFF);
         sway.kick();
+        patchWorldMemory({ snowpeakLantern: lit });
       },
     }],
     update(dt) {

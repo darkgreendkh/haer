@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STARLAKE } from '../../config';
 import { currentBreath } from '../../core/BreathRhythm';
 import { mulberry32 } from '../../core/random';
+import { loadWorldMemory, patchWorldMemory } from '../../core/settings';
 import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
 import { Swing } from '../../interact/behaviours';
@@ -155,7 +156,12 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
     group.add(lantern);
 
     const glintAt = new THREE.Vector3(x, deckY + POST_TOP + GLASS_Y, z);
-    let lit = false;
+    const saved = loadWorldMemory();
+    let lit = saved.starlakeLanterns[i] === true;
+    if (lit) {
+      glassMat.color.copy(LANTERN_ON);
+      fx.lake.setGlint(i, glintAt, 1);
+    }
     interactables.push({
       object: lantern,
       prompt: () => (lit ? '熄灭灯笼' : '点亮灯笼'),
@@ -163,6 +169,9 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
         lit = !lit;
         glassMat.color.copy(lit ? LANTERN_ON : LANTERN_OFF);
         fx.lake.setGlint(i, glintAt, lit ? 1 : 0);
+        const next = [...loadWorldMemory().starlakeLanterns];
+        next[i] = lit;
+        patchWorldMemory({ starlakeLanterns: next });
       },
     });
     // H1: while seated, lit lanterns softly breathe on the 10-second calm rhythm.

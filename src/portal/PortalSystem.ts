@@ -60,13 +60,13 @@ export class PortalSystem {
     };
   }
 
-  /** Render targets are sized to drawing-buffer size × PORTAL.rtScale. */
-  setSize(width: number, height: number, pixelRatio: number): void {
+  /** Render targets are sized to drawing-buffer size × rtScale (defaults to PORTAL.rtScale). */
+  setSize(width: number, height: number, pixelRatio: number, rtScale = PORTAL.rtScale): void {
     const bw = Math.max(1, Math.round(width * pixelRatio));
     const bh = Math.max(1, Math.round(height * pixelRatio));
     this.drawSize.set(bw, bh);
-    this.rtWidth = Math.max(1, Math.round(bw * PORTAL.rtScale));
-    this.rtHeight = Math.max(1, Math.round(bh * PORTAL.rtScale));
+    this.rtWidth = Math.max(1, Math.round(bw * rtScale));
+    this.rtHeight = Math.max(1, Math.round(bh * rtScale));
     for (const rt of this.targets.values()) rt.setSize(this.rtWidth, this.rtHeight);
     for (const rt of this.spareTargets) rt.setSize(this.rtWidth, this.rtHeight);
   }
