@@ -5,9 +5,11 @@ import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import type { FrameContext, GameScene, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
+import { JournalStore } from './core/journalStore';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
 import {
+  activeComfort,
   applyComfortSettings,
   loadComfortSettings,
   loadWorldMemory,
@@ -24,16 +26,36 @@ import { PortalSystem } from './portal/PortalSystem';
 import { AdaptiveQuality } from './render/AdaptiveQuality';
 import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
-import { GrasslandScene } from './scenes/grassland/GrasslandScene';
+import type { WeatherMode } from './scenes/grassland/sunshower';
 import { registerScenes } from './scenes/registry';
+import { RELEASE_BY_SCENE } from './scenes/world/releaseRitual';
 import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
+import { InscriptionDirector } from './ui/inscriptions';
 import { IntroCamera } from './ui/introCamera';
 import { OnboardingHints } from './ui/Onboarding';
-import { WorldTitleTracker } from './ui/worldTitles';
+import { PhotoJournalUi, type PhotoSettings } from './ui/PhotoJournalUi';
+import { composePostcard } from './ui/postcard';
+import { WORLD_TITLES, WorldTitleTracker } from './ui/worldTitles';
 
 const NO_INTERACTABLES: readonly never[] = [];
+
+function recordVisitedWorld(sceneId: string): void {
+  const mem = loadWorldMemory();
+  if (mem.visitedWorlds.includes(sceneId)) return;
+  patchWorldMemory({ visitedWorlds: [...mem.visitedWorlds, sceneId] });
+}
+
+function seatedRitualCue(sceneId: string, seatId: string | null): string | null {
+  if (seatId === 'castle-terrace') return '坐在露台上看远山缓缓退去 · P 拍照';
+  if (sceneId === 'grassland') return 'T 等一场晨光或日落 · P 拍照';
+  if (sceneId === 'starlake') return 'F 放一盏纸灯 · T 等一场月升 · P 拍照';
+  if (sceneId === 'seaside') return 'F 放一只纸船 · P 拍照';
+  if (sceneId === 'snowpeak') return 'F 把纸交给风 · P 拍照';
+  if (sceneId === 'interior') return '起身漫步时按 L 可以留下一盏小灯';
+  return null;
+}
 
 /** W5: gentle speed softening near the grassland's distant rim so you never slam into an invisible wall. */
 function softBoundaryScale(sceneId: string, pos: Vector3, yaw: number, forward: number, right: number): number {
@@ -75,6 +97,9 @@ async function boot(hud: Hud): Promise<void> {
   const onboarding = new OnboardingHints();
   const breath = new BreathRhythm();
   const titles = new WorldTitleTracker();
+  const inscriptions = new InscriptionDirector();
+  const journal = new JournalStore();
+  const photoUi = new PhotoJournalUi(document.body);
 
   const applyCameraFov = (fovDeg: number) => {
     engine.camera.fov = fovDeg;
@@ -133,14 +158,86 @@ async function boot(hud: Hud): Promise<void> {
   });
 
   const syncSceneComfort = (scene: GameScene | null, c: ComfortSettings) => {
-    if (scene instanceof GrasslandScene) scene.setReducedMotion(c.reducedMotion);
+    scene?.setReducedMotion?.(c.reducedMotion);
   };
-  const todRaw = new URLSearchParams(window.location.search).get('tod');
+  const searchParams = new URLSearchParams(window.location.search);
+  const todRaw = searchParams.get('tod');
   const initialTod = todRaw !== null && Number.isFinite(Number(todRaw)) ? Number(todRaw) : null;
+  const weatherRaw = searchParams.get('weather');
+  const initialWeather: WeatherMode | null =
+    weatherRaw === 'auto' || weatherRaw === 'clear' || weatherRaw === 'sunshower' || weatherRaw === 'rainbow'
+      ? weatherRaw
+      : null;
 
   let introPending = !params.still && !comfort.reducedMotion;
   let enteredOnce = false;
   let firstSceneLoaded = false;
+  let pendingCapture: ((src: HTMLCanvasElement) => void) | null = null;
+
+  const releaseLock = () => {
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  };
+
+  const enterPhotoMode = () => {
+    if (params.still || photoUi.photoActive || photoUi.modalOpen) return;
+    releaseLock();
+    hud.setPaused(false);
+    hud.setCrosshairEnabled(false);
+    hud.setHint(null);
+    hud.setInscription(null);
+    photoUi.setPhotoMode(true);
+  };
+
+  const exitPhotoMode = (relock: boolean) => {
+    photoUi.setPhotoMode(false);
+    hud.setCrosshairEnabled(!params.still);
+    if (relock) {
+      input.requestLock();
+      if (!input.locked && !photoUi.modalOpen) hud.setPaused(true);
+    } else if (!photoUi.modalOpen && !input.locked) {
+      hud.setPaused(true);
+    }
+  };
+
+  const capturePostcard = (settings: PhotoSettings, farewell = false) => {
+    const cur = manager.current;
+    if (!cur) return;
+    const worldName = WORLD_TITLES[cur.id]?.name ?? cur.id;
+    pendingCapture = (src) => {
+      const card = composePostcard(src, {
+        aspect: settings.aspect,
+        worldName,
+        note: settings.note,
+        extraWatercolour: settings.extraWatercolour,
+      });
+      photoUi.setPhotoMode(false);
+      hud.setPaused(false);
+      void journal.add({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        sceneId: cur.id,
+        worldName,
+        dateText: card.dateText,
+        note: settings.note.trim(),
+        thumbUrl: card.thumbUrl,
+        createdAt: Date.now(),
+      });
+      photoUi.showPostcard(card.dataUrl, { worldName, dateText: card.dateText, farewell });
+    };
+  };
+
+  const openJournal = async () => {
+    releaseLock();
+    hud.setPaused(false);
+    const entries = await journal.list();
+    photoUi.showJournal(loadWorldMemory().visitedWorlds, entries);
+  };
+
+  photoUi.onCapture = (settings) => capturePostcard(settings, false);
+  photoUi.onExitPhoto = () => exitPhotoMode(true);
+  photoUi.onModalClosed = () => {
+    hud.setCrosshairEnabled(!params.still);
+    if (!photoUi.photoActive && !input.locked) hud.setPaused(true);
+  };
 
   manager = new SceneManager({
     fader,
@@ -151,11 +248,14 @@ async function boot(hud: Hud): Promise<void> {
       interaction.clear();
       intro.skip();
       breath.reset();
+      inscriptions.reset();
       player.attach(scene.physics, spawn);
       portals.resetCrossing(player.position);
       postfx.setColorScript(scene.id, true);
       syncSceneComfort(scene, loadComfortSettings());
-      if (initialTod !== null && scene instanceof GrasslandScene) scene.setTimeOfDay(initialTod);
+      if (initialTod !== null) scene.setTimeOfDay?.(initialTod);
+      if (initialWeather !== null) scene.setWeather?.(initialWeather);
+      if (!params.still) recordVisitedWorld(scene.id);
       // E4: reveal poetic world title on first arrival (skip silent initial boot screen).
       const silent = !firstSceneLoaded || params.still;
       firstSceneLoaded = true;
@@ -178,10 +278,14 @@ async function boot(hud: Hud): Promise<void> {
       interaction.clear();
       intro.skip();
       breath.reset();
+      inscriptions.reset();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
       postfx.setColorScript(scene.id, false);
       syncSceneComfort(scene, loadComfortSettings());
-      if (!params.still) hud.setWorldTitle(titles.onArrive(scene.id, false));
+      if (!params.still) {
+        recordVisitedWorld(scene.id);
+        hud.setWorldTitle(titles.onArrive(scene.id, false));
+      }
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
   });
@@ -206,6 +310,13 @@ async function boot(hud: Hud): Promise<void> {
         portals.resetCrossing(player.position);
         if (!input.locked) input.requestLock();
       },
+      onPhotoMode: () => enterPhotoMode(),
+      onOpenJournal: () => { void openJournal(); },
+      onFarewell: () => {
+        releaseLock();
+        hud.setPaused(false);
+        capturePostcard({ aspect: 'landscape', extraWatercolour: true, note: '愿归去时，心比来时轻' }, true);
+      },
       onComfortChange: (patch) => {
         const next = applyComfortSettings(patch);
         saveComfortSettings(next);
@@ -214,12 +325,13 @@ async function boot(hud: Hud): Promise<void> {
       },
     });
     input.onLockChange((locked) => {
-      hud.setPaused(!locked);
+      hud.setPaused(!locked && !photoUi.photoActive && !photoUi.modalOpen);
       if (locked) {
         if (!enteredOnce) {
           enteredOnce = true;
           hud.markEntered();
           patchWorldMemory({ visited: true });
+          if (manager.current) recordVisitedWorld(manager.current.id);
           // E2: gentle opening gaze lift on the very first entry into the grassland (unless reducedMotion).
           if (introPending && manager.current?.id === 'grassland') {
             introPending = false;
@@ -233,7 +345,43 @@ async function boot(hud: Hud): Promise<void> {
         interaction.clear();
       }
     });
-    window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
+    window.addEventListener('click', () => {
+      if (!input.locked && !photoUi.photoActive && !photoUi.modalOpen) input.requestLock();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      if (e.code === 'Escape') {
+        if (photoUi.modalOpen) { photoUi.closeModal(); return; }
+        if (photoUi.photoActive) { exitPhotoMode(false); return; }
+      }
+      if (!input.locked || photoUi.photoActive || photoUi.modalOpen) return;
+      const cur = manager.current;
+      if (!cur) return;
+
+      if (e.code === 'KeyP') {
+        enterPhotoMode();
+      } else if (e.code === 'KeyF' && player.sitting) {
+        const spec = RELEASE_BY_SCENE[cur.id];
+        if (!spec || !cur.spawnRelease) return;
+        releaseLock();
+        hud.setPaused(false);
+        photoUi.showReleasePrompt(spec, () => {
+          cur.spawnRelease?.();
+          input.requestLock();
+        });
+      } else if (e.code === 'KeyL' && !player.sitting) {
+        if (cur.placeKeptLight) {
+          const spot = new Vector3(
+            player.position.x - Math.sin(player.yaw) * 0.85,
+            player.position.y + 0.02,
+            player.position.z - Math.cos(player.yaw) * 0.85,
+          );
+          cur.placeKeptLight(spot);
+        }
+      } else if (e.code === 'KeyT' && player.sitting) {
+        cur.waitForNextGlow?.();
+      }
+    });
   }
 
   const resident = (id: string) => manager.resident(id);
@@ -267,6 +415,10 @@ async function boot(hud: Hud): Promise<void> {
       } else {
         const speedScale = softBoundaryScale(cur.id, player.position, player.yaw, move.forward, move.right);
         player.update(dt, move, look, playing, speedScale);
+        // W6: subtle slow-train sway while seated on the castle's upper terrace.
+        if (player.sitting && player.currentSeatId === 'castle-terrace' && !activeComfort.reducedMotion) {
+          engine.camera.position.y += Math.sin(elapsed * 1.15) * 0.022;
+        }
         cur.physics.step(dt);
         if (!player.sitting) {
           const crossing = portals.checkCrossing(cur, player.position, player.yaw, resident);
@@ -277,7 +429,8 @@ async function boot(hud: Hud): Promise<void> {
         }
       }
 
-      hud.setUiQuiet(player.quietSitting);
+      const overlayActive = photoUi.photoActive || photoUi.modalOpen;
+      hud.setUiQuiet(player.quietSitting || overlayActive);
       hud.setWorldTitle(titles.update(dt));
       const hintText = onboarding.update({
         dt,
@@ -286,13 +439,25 @@ async function boot(hud: Hud): Promise<void> {
         sitting: player.sitting,
         introActive: intro.active,
       });
-      hud.setHint(hintText);
+      const ritualCue =
+        hintText === null && playing && player.sitting && !player.quietSitting && player.sitDuration > 6.5 && player.sitDuration < 14.5
+          ? seatedRitualCue(cur.id, player.currentSeatId)
+          : null;
+      hud.setHint(hintText ?? ritualCue);
+      hud.setInscription(
+        inscriptions.update(
+          dt,
+          playing && player.sitting ? player.currentSeatId : null,
+          activeComfort.showInscriptions && !overlayActive,
+        ),
+      );
     }
 
     frame.dt = dt;
     frame.elapsed = elapsed;
     frame.breath = breathState;
     frame.wind = windFrame;
+    frame.seatedId = !params.still && player.sitting ? player.currentSeatId : null;
     cur.update(frame);
     portals.updateRemote(cur, frame, resident);
 
@@ -302,7 +467,7 @@ async function boot(hud: Hud): Promise<void> {
         cur.physics,
         cur.interactables ?? NO_INTERACTABLES,
         input.consumeInteract(),
-        input.locked && !manager.busy && !intro.active && !player.sitting,
+        input.locked && !manager.busy && !intro.active && !player.sitting && !photoUi.photoActive && !photoUi.modalOpen,
       );
     }
 
@@ -310,6 +475,11 @@ async function boot(hud: Hud): Promise<void> {
     if (debug) engine.renderer.info.reset();
     portals.render(cur, engine.camera, resident);
     postfx.render();
+    if (pendingCapture) {
+      const fn = pendingCapture;
+      pendingCapture = null;
+      fn(canvas);
+    }
     if (debug) debug.frame(dt, engine.renderer.info.render.calls, engine.renderer.info.render.triangles);
   });
 

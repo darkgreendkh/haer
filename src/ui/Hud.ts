@@ -9,7 +9,7 @@ export const ENTRY_CTA = '点一下，走进去';
 export const WELCOME_BACK_TEXT = '欢迎回来';
 const PAUSE_TITLE = '暂歇片刻';
 const PAUSE_SUB = '点击空白处继续漫步';
-const PAUSE_KEYS = 'WASD 漫步 · 鼠标 环视 · E 互动 · Shift 轻跑 · Esc 暂停';
+const PAUSE_KEYS = 'WASD 漫步 · 鼠标 环视 · E 互动 · P 拍照 · Esc 暂停';
 
 const SERIF_FONT = '"LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", Georgia, serif';
 const PAPER_BG = 'radial-gradient(ellipse at 50% 48%, #f8f1e0 0%, #f4ecd8 62%, #e6d8be 100%)';
@@ -20,6 +20,9 @@ const INK_MUTED = '#74634e';
 export interface HudCallbacks {
   onResume?: () => void;
   onReturnToDoor?: () => void;
+  onPhotoMode?: () => void;
+  onOpenJournal?: () => void;
+  onFarewell?: () => void;
   onComfortChange?: (patch: Partial<ComfortSettings>) => void;
 }
 
@@ -37,6 +40,7 @@ export class Hud {
   private readonly worldTitle: HTMLDivElement;
   private readonly worldTitleName: HTMLDivElement;
   private readonly worldTitleSub: HTMLDivElement;
+  private readonly inscription: HTMLDivElement;
   private readonly crosshair: HTMLDivElement;
   private readonly fovInput: HTMLInputElement;
   private readonly fovValue: HTMLSpanElement;
@@ -45,6 +49,7 @@ export class Hud {
   private readonly speedInput: HTMLInputElement;
   private readonly speedValue: HTMLSpanElement;
   private readonly reducedInput: HTMLInputElement;
+  private readonly inscriptionInput: HTMLInputElement;
 
   private callbacks: HudCallbacks = {};
   private paused = false;
@@ -122,6 +127,15 @@ export class Hud {
     );
     this.pauseCard.appendChild(actionsRow);
 
+    const keepsakeRow = document.createElement('div');
+    Object.assign(keepsakeRow.style, { display: 'flex', gap: '8px', justifyContent: 'center', marginBottom: '4px' });
+    keepsakeRow.append(
+      makeBtn('拍照留念', false, () => this.callbacks.onPhotoMode?.()),
+      makeBtn('旅行手账', false, () => this.callbacks.onOpenJournal?.()),
+      makeBtn('今天就到这里', false, () => this.callbacks.onFarewell?.()),
+    );
+    this.pauseCard.appendChild(keepsakeRow);
+
     const makeSlider = (label: string, min: number, max: number, step: number, value: number, fmt: (v: number) => string, onChange: (v: number) => void) => {
       const row = document.createElement('label');
       Object.assign(row.style, { display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '13px', color: INK_MUTED });
@@ -184,6 +198,23 @@ export class Hud {
     });
     reducedRow.append(reducedText, this.reducedInput);
     this.pauseCard.appendChild(reducedRow);
+
+    const inscrRow = document.createElement('label');
+    Object.assign(inscrRow.style, {
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      fontSize: '13px', color: INK_MUTED, cursor: 'pointer',
+    });
+    const inscrText = document.createElement('span');
+    inscrText.textContent = '显示观景题字';
+    this.inscriptionInput = document.createElement('input');
+    this.inscriptionInput.type = 'checkbox';
+    this.inscriptionInput.checked = activeComfort.showInscriptions;
+    this.inscriptionInput.style.accentColor = '#7d684d';
+    this.inscriptionInput.addEventListener('change', () => {
+      this.callbacks.onComfortChange?.({ showInscriptions: this.inscriptionInput.checked });
+    });
+    inscrRow.append(inscrText, this.inscriptionInput);
+    this.pauseCard.appendChild(inscrRow);
 
     this.pauseKeys = document.createElement('div');
     Object.assign(this.pauseKeys.style, {
@@ -265,6 +296,21 @@ export class Hud {
     this.worldTitle.append(this.worldTitleName, this.worldTitleSub);
     root.appendChild(this.worldTitle);
 
+    // Child 5: Quiet seated viewpoint inscription (H5) — always placed before crosshair!
+    this.inscription = document.createElement('div');
+    this.inscription.dataset.hud = 'inscription';
+    Object.assign(this.inscription.style, {
+      position: 'fixed', left: '50%', bottom: '92px', transform: 'translateX(-50%)',
+      display: 'none', pointerEvents: 'none', zIndex: '385',
+      maxWidth: 'min(520px, 84vw)', textAlign: 'center',
+      padding: '8px 22px', borderRadius: '999px',
+      background: 'rgba(248, 241, 224, 0.68)',
+      border: '1px solid rgba(116, 99, 78, 0.16)',
+      color: INK_PRIMARY, fontFamily: SERIF_FONT, fontSize: '15px', letterSpacing: '0.14em',
+      opacity: '0', transition: 'opacity 1000ms ease',
+    });
+    root.appendChild(this.inscription);
+
     // Last child: Near-transparent resting crosshair that gently wakes up on targets (C5)
     this.crosshair = document.createElement('div');
     this.crosshair.dataset.hud = 'crosshair';
@@ -292,6 +338,7 @@ export class Hud {
     this.speedInput.value = String(c.walkSpeed);
     this.speedValue.textContent = `${c.walkSpeed.toFixed(1)} m/s`;
     this.reducedInput.checked = c.reducedMotion;
+    this.inscriptionInput.checked = c.showInscriptions;
   }
 
   setReturningVisitor(returning: boolean): void {
@@ -309,7 +356,10 @@ export class Hud {
   setPaused(paused: boolean): void {
     this.paused = paused;
     this.pause.style.display = paused ? 'flex' : 'none';
-    if (paused) this.setHint(null);
+    if (paused) {
+      this.setHint(null);
+      this.setInscription(null);
+    }
     this.updateCrosshair();
   }
 
@@ -351,6 +401,19 @@ export class Hud {
       this.worldTitleSub.textContent = title.subtitle;
       this.worldTitle.style.display = 'flex';
       this.worldTitle.style.opacity = '1';
+    }
+  }
+
+  /** Soft seated viewpoint inscription (H5). */
+  setInscription(text: string | null): void {
+    if (text === null || this.paused) {
+      this.inscription.textContent = '';
+      this.inscription.style.opacity = '0';
+      this.inscription.style.display = 'none';
+    } else {
+      this.inscription.textContent = text;
+      this.inscription.style.display = 'block';
+      this.inscription.style.opacity = '1';
     }
   }
 
