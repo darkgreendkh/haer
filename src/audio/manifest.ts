@@ -1,0 +1,232 @@
+import type { SfxName, Surface } from './sfxLibrary';
+
+/** Prefix for static audio assets under `public/audio/`. */
+export function audioUrl(relPath: string): string {
+  const base = (typeof import.meta !== 'undefined' && (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) || '/';
+  return `${base.endsWith('/') ? base : `${base}/`}audio/${relPath}`;
+}
+
+/** True when running in a real browser environment capable of fetching `/audio/*`. */
+export function canFetchAudioAssets(): boolean {
+  return typeof window !== 'undefined' && typeof fetch === 'function';
+}
+
+/** Seamless stereo CC0 ambience loops (24–28 s AAC .m4a). */
+export const AMBIENCE_LOOPS = {
+  grasslandWind: audioUrl('ambience/grassland-wind.m4a'),
+  terraceWind: audioUrl('ambience/terrace-wind.m4a'),
+  fireplace: audioUrl('ambience/fireplace.m4a'),
+  seasideWaves: audioUrl('ambience/seaside-waves.m4a'),
+  rainOpen: audioUrl('ambience/rain-open.m4a'),
+  rainGreenhouse: audioUrl('ambience/rain-greenhouse.m4a'),
+  starlakeNight: audioUrl('ambience/starlake-night.m4a'),
+  snowpeakWind: audioUrl('ambience/snowpeak-wind.m4a'),
+} as const;
+
+/** Multi-variation CC0 wildlife and ambient one-shots. */
+export const WILDLIFE_POOLS = {
+  birds: [
+    audioUrl('wildlife/bird-1.m4a'),
+    audioUrl('wildlife/bird-2.m4a'),
+    audioUrl('wildlife/bird-3.m4a'),
+    audioUrl('wildlife/bird-4.m4a'),
+  ],
+  sparrows: [
+    audioUrl('wildlife/sparrow-1.m4a'),
+    audioUrl('wildlife/sparrow-2.m4a'),
+    audioUrl('wildlife/sparrow-3.m4a'),
+  ],
+  gulls: [
+    audioUrl('wildlife/gull-1.m4a'),
+    audioUrl('wildlife/gull-2.m4a'),
+    audioUrl('wildlife/gull-3.m4a'),
+  ],
+  crickets: [
+    audioUrl('wildlife/cricket-1.m4a'),
+    audioUrl('wildlife/cricket-2.m4a'),
+    audioUrl('wildlife/cricket-3.m4a'),
+  ],
+  frogs: [
+    audioUrl('wildlife/frog-1.m4a'),
+    audioUrl('wildlife/frog-2.m4a'),
+    audioUrl('wildlife/frog-3.m4a'),
+  ],
+  drips: [
+    audioUrl('wildlife/drip-1.m4a'),
+    audioUrl('wildlife/drip-2.m4a'),
+    audioUrl('wildlife/drip-3.m4a'),
+  ],
+  clockTick: [audioUrl('wildlife/clock-tick.m4a')],
+  clockTock: [audioUrl('wildlife/clock-tock.m4a')],
+  flags: [
+    audioUrl('wildlife/flag-1.m4a'),
+    audioUrl('wildlife/flag-2.m4a'),
+    audioUrl('wildlife/flag-3.m4a'),
+  ],
+} as const;
+
+/** 7 footstep surfaces, 4 real CC0 foley variations each. */
+export const STEP_SAMPLES: Record<Surface, readonly string[]> = {
+  grass: [1, 2, 3, 4].map((i) => audioUrl(`steps/grass-${i}.m4a`)),
+  wood: [1, 2, 3, 4].map((i) => audioUrl(`steps/wood-${i}.m4a`)),
+  stone: [1, 2, 3, 4].map((i) => audioUrl(`steps/stone-${i}.m4a`)),
+  gravel: [1, 2, 3, 4].map((i) => audioUrl(`steps/gravel-${i}.m4a`)),
+  puddle: [1, 2, 3, 4].map((i) => audioUrl(`steps/puddle-${i}.m4a`)),
+  earth: [1, 2, 3, 4].map((i) => audioUrl(`steps/earth-${i}.m4a`)),
+  snow: [1, 2, 3, 4].map((i) => audioUrl(`steps/snow-${i}.m4a`)),
+};
+
+/** CC0 foley recordings for interaction SFX (`stars` intentionally stays gentle pentatonic synth sparkle). */
+export const SFX_SAMPLES: Partial<Record<SfxName, readonly string[]>> = {
+  log: [audioUrl('sfx/log.m4a')],
+  dial: [audioUrl('sfx/dial.m4a')],
+  page: [audioUrl('sfx/page-1.m4a'), audioUrl('sfx/page-2.m4a')],
+  paper: [audioUrl('sfx/paper-1.m4a'), audioUrl('sfx/paper-2.m4a')],
+  book: [audioUrl('sfx/book-1.m4a'), audioUrl('sfx/book-2.m4a')],
+  pot: [audioUrl('sfx/pot.m4a')],
+  lid: [audioUrl('sfx/lid-1.m4a'), audioUrl('sfx/lid-2.m4a')],
+  chair: [audioUrl('sfx/chair.m4a')],
+  clock: [audioUrl('sfx/clock.m4a')],
+  door: [audioUrl('sfx/door-open-1.m4a'), audioUrl('sfx/door-open-2.m4a')],
+  doorClose: [audioUrl('sfx/door-close.m4a')],
+  curtain: [audioUrl('sfx/curtain-1.m4a'), audioUrl('sfx/curtain-2.m4a')],
+  switch: [audioUrl('sfx/switch-1.m4a'), audioUrl('sfx/switch-2.m4a')],
+  windchime: [audioUrl('sfx/windchime-1.m4a'), audioUrl('sfx/windchime-2.m4a')],
+  cabinet: [audioUrl('sfx/cabinet.m4a')],
+  drawer: [audioUrl('sfx/drawer-1.m4a'), audioUrl('sfx/drawer-2.m4a')],
+  pillow: [audioUrl('sfx/pillow.m4a')],
+  spin: [audioUrl('sfx/spin.m4a')],
+  spinMetal: [audioUrl('sfx/spin-metal.m4a')],
+  turnMetal: [audioUrl('sfx/turn-metal.m4a')],
+  leaves: [audioUrl('sfx/leaves-1.m4a'), audioUrl('sfx/leaves-2.m4a')],
+  flag: WILDLIFE_POOLS.flags,
+  bell: [audioUrl('sfx/bell.m4a')],
+  bigBell: [audioUrl('sfx/big-bell.m4a')],
+  shopBell: [audioUrl('sfx/shop-bell.m4a')],
+  cloth: [audioUrl('sfx/cloth-1.m4a'), audioUrl('sfx/cloth-2.m4a')],
+  throw: [audioUrl('sfx/throw.m4a')],
+  plop: [audioUrl('sfx/plop-1.m4a'), audioUrl('sfx/plop-2.m4a')],
+  skip: WILDLIFE_POOLS.drips,
+  boat: [audioUrl('sfx/boat.m4a')],
+  gulls: [audioUrl('sfx/gulls.m4a')],
+  light: [audioUrl('sfx/light-1.m4a'), audioUrl('sfx/light-2.m4a')],
+  puff: [audioUrl('sfx/puff-1.m4a'), audioUrl('sfx/puff-2.m4a')],
+  shutter: [audioUrl('sfx/shutter.m4a')],
+  glassDoor: [audioUrl('sfx/glass-door.m4a')],
+  window: [audioUrl('sfx/window.m4a')],
+  branch: [audioUrl('sfx/branch.m4a')],
+  lilypad: [audioUrl('sfx/lilypad.m4a')],
+  birdhouse: [audioUrl('sfx/birdhouse.m4a')],
+  snow: [audioUrl('sfx/snow-pack-1.m4a'), audioUrl('sfx/snow-pack-2.m4a')],
+  snowFall: [audioUrl('sfx/snow-fall.m4a')],
+  axe: [audioUrl('sfx/axe.m4a')],
+  stone: [audioUrl('sfx/stone-1.m4a'), audioUrl('sfx/stone-2.m4a')],
+  sled: [audioUrl('sfx/sled.m4a')],
+};
+
+/** Per-scene lazy-preload manifests so only the current (and portal-preloaded) world is downloaded. */
+export const SCENE_AUDIO_MANIFEST: Record<string, readonly string[]> = {
+  grassland: [
+    AMBIENCE_LOOPS.grasslandWind,
+    ...WILDLIFE_POOLS.birds,
+    ...STEP_SAMPLES.grass,
+    ...STEP_SAMPLES.wood,
+    ...(SFX_SAMPLES.door ?? []),
+  ],
+  interior: [
+    AMBIENCE_LOOPS.fireplace,
+    AMBIENCE_LOOPS.terraceWind,
+    ...WILDLIFE_POOLS.clockTick,
+    ...WILDLIFE_POOLS.clockTock,
+    ...STEP_SAMPLES.wood,
+    ...(SFX_SAMPLES.log ?? []),
+    ...(SFX_SAMPLES.dial ?? []),
+    ...(SFX_SAMPLES.page ?? []),
+    ...(SFX_SAMPLES.paper ?? []),
+    ...(SFX_SAMPLES.book ?? []),
+    ...(SFX_SAMPLES.pot ?? []),
+    ...(SFX_SAMPLES.lid ?? []),
+    ...(SFX_SAMPLES.chair ?? []),
+    ...(SFX_SAMPLES.clock ?? []),
+    ...(SFX_SAMPLES.door ?? []),
+    ...(SFX_SAMPLES.doorClose ?? []),
+    ...(SFX_SAMPLES.curtain ?? []),
+    ...(SFX_SAMPLES.switch ?? []),
+    ...(SFX_SAMPLES.windchime ?? []),
+    ...(SFX_SAMPLES.cabinet ?? []),
+    ...(SFX_SAMPLES.drawer ?? []),
+    ...(SFX_SAMPLES.pillow ?? []),
+    ...(SFX_SAMPLES.spin ?? []),
+    ...(SFX_SAMPLES.spinMetal ?? []),
+    ...(SFX_SAMPLES.turnMetal ?? []),
+    ...(SFX_SAMPLES.leaves ?? []),
+    ...(SFX_SAMPLES.flag ?? []),
+    ...(SFX_SAMPLES.bell ?? []),
+  ],
+  seaside: [
+    AMBIENCE_LOOPS.seasideWaves,
+    ...WILDLIFE_POOLS.sparrows,
+    ...WILDLIFE_POOLS.gulls,
+    ...STEP_SAMPLES.stone,
+    ...(SFX_SAMPLES.shopBell ?? []),
+    ...(SFX_SAMPLES.cloth ?? []),
+    ...(SFX_SAMPLES.throw ?? []),
+    ...(SFX_SAMPLES.plop ?? []),
+    ...(SFX_SAMPLES.boat ?? []),
+    ...(SFX_SAMPLES.gulls ?? []),
+    ...(SFX_SAMPLES.light ?? []),
+    ...(SFX_SAMPLES.puff ?? []),
+    ...(SFX_SAMPLES.shutter ?? []),
+    ...(SFX_SAMPLES.door ?? []),
+    ...(SFX_SAMPLES.doorClose ?? []),
+  ],
+  starlake: [
+    AMBIENCE_LOOPS.starlakeNight,
+    ...WILDLIFE_POOLS.crickets,
+    ...WILDLIFE_POOLS.frogs,
+    ...STEP_SAMPLES.earth,
+    ...STEP_SAMPLES.wood,
+    ...(SFX_SAMPLES.throw ?? []),
+    ...(SFX_SAMPLES.skip ?? []),
+    ...(SFX_SAMPLES.boat ?? []),
+    ...(SFX_SAMPLES.light ?? []),
+    ...(SFX_SAMPLES.puff ?? []),
+    ...(SFX_SAMPLES.windchime ?? []),
+    ...(SFX_SAMPLES.door ?? []),
+    ...(SFX_SAMPLES.doorClose ?? []),
+  ],
+  raingarden: [
+    AMBIENCE_LOOPS.rainOpen,
+    AMBIENCE_LOOPS.rainGreenhouse,
+    ...WILDLIFE_POOLS.drips,
+    ...STEP_SAMPLES.grass,
+    ...STEP_SAMPLES.gravel,
+    ...STEP_SAMPLES.stone,
+    ...STEP_SAMPLES.puddle,
+    ...(SFX_SAMPLES.glassDoor ?? []),
+    ...(SFX_SAMPLES.window ?? []),
+    ...(SFX_SAMPLES.branch ?? []),
+    ...(SFX_SAMPLES.lilypad ?? []),
+    ...(SFX_SAMPLES.birdhouse ?? []),
+    ...(SFX_SAMPLES.spin ?? []),
+    ...(SFX_SAMPLES.light ?? []),
+    ...(SFX_SAMPLES.puff ?? []),
+    ...(SFX_SAMPLES.door ?? []),
+    ...(SFX_SAMPLES.doorClose ?? []),
+  ],
+  snowpeak: [
+    AMBIENCE_LOOPS.snowpeakWind,
+    ...WILDLIFE_POOLS.flags,
+    ...STEP_SAMPLES.snow,
+    ...(SFX_SAMPLES.bigBell ?? []),
+    ...(SFX_SAMPLES.snow ?? []),
+    ...(SFX_SAMPLES.snowFall ?? []),
+    ...(SFX_SAMPLES.axe ?? []),
+    ...(SFX_SAMPLES.stone ?? []),
+    ...(SFX_SAMPLES.light ?? []),
+    ...(SFX_SAMPLES.puff ?? []),
+    ...(SFX_SAMPLES.sled ?? []),
+    ...(SFX_SAMPLES.door ?? []),
+    ...(SFX_SAMPLES.doorClose ?? []),
+  ],
+};

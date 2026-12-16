@@ -72,5 +72,5 @@ export class Footsteps {
   }
 }
 
-/** A scene's ground: what is underfoot at a point. */
-export type SurfaceAt = (p: THREE.Vector3Like) => Surface;
+/** A scene's ground: what is underfoot at a point, or null for silent footsteps. */
+export type SurfaceAt = (p: THREE.Vector3Like) => Surface | null;

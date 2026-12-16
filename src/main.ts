@@ -45,18 +45,29 @@ async function boot(hud: Hud): Promise<void> {
   const sfx = new Sfx(audio);
   setCueListener((name) => sfx.play(name));
   const interaction = new InteractionSystem(hud, (item, prompt) => sfx.interaction(item, prompt));
+  const SCENE_STEP_SCALE: Record<string, number> = {
+    starlake: 0.42,
+    interior: 0.82,
+  };
   let surfaceScene: GameScene | null = null;
   const footsteps = new Footsteps((weight) => {
-    if (surfaceScene) sfx.step(surfaceScene.surfaceAt?.(player.position) ?? 'earth', weight);
+    if (!surfaceScene) return;
+    const surface = surfaceScene.surfaceAt ? surfaceScene.surfaceAt(player.position) : 'earth';
+    if (surface === null) return;
+    sfx.step(surface, weight * (SCENE_STEP_SCALE[surfaceScene.id] ?? 1));
   });
   // Browsers only allow sound after a user gesture: the first click or key press lets it rise.
   const unlockAudio = (): void => audio.unlock();
   window.addEventListener('pointerdown', unlockAudio, true);
   window.addEventListener('keydown', unlockAudio, true);
+  audio.onUnlock(() => {
+    if (manager?.current) sfx.preloadScene(manager.current.id);
+  });
   if (params.debug) {
     (window as unknown as Record<string, unknown>).__audio = {
       state: () => audio.ctx?.state ?? 'locked',
       scene: () => ambience.currentId,
+      space: () => audio.space,
       fading: () => ambience.fadingCount,
       level: () => audio.level(),
       peak: () => audio.peak(),
@@ -81,7 +92,10 @@ async function boot(hud: Hud): Promise<void> {
     camera: engine.camera,
     renderTarget: postfx.sceneTarget,
     goTo: (id, spawnId) => { void manager.goTo(id, spawnId).catch(console.error); },
-    preload: (id) => { void manager.preload(id); },
+    preload: (id) => {
+      sfx.preloadScene(id);
+      void manager.preload(id);
+    },
     isReady: (id) => manager.isReady(id),
     release: (id) => { manager.release(id); },
     has: (id) => manager.has(id),
@@ -107,6 +121,7 @@ async function boot(hud: Hud): Promise<void> {
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
       ambience.enter(scene, AUDIO.sceneFadeIn);
+      sfx.preloadScene(scene.id);
       footsteps.reset();
       interaction.clear();
       player.attach(scene.physics, spawn);
@@ -127,6 +142,7 @@ async function boot(hud: Hud): Promise<void> {
     onSwap: (scene, at, portalId) => {
       interaction.clear();
       ambience.crossfade(scene, AUDIO.portalCrossfade);
+      sfx.preloadScene(scene.id);
       footsteps.reset();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));

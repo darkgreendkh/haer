@@ -2,6 +2,11 @@ import type { FrameContext } from '../core/GameScene';
 import type { AudioEngine } from './AudioEngine';
 import { createKit, type SoundKit } from './kit';
 import { rampTo } from './ramp';
+import type { SpacePreset } from './reverb';
+
+function defaultSpaceForScene(sceneId: string): SpacePreset {
+  return sceneId === 'interior' ? 'hall' : 'outdoor';
+}
 
 /** A scene's background sound: built from the kit, driven by the scene's state every frame. */
 export interface Ambience {
@@ -94,7 +99,11 @@ export class AmbienceDirector {
     const scene = this.target;
     if (!ctx || !bus || !scene) return;
     this.target = null;
-    this.kit ??= createKit(ctx);
+    this.kit ??= createKit(ctx, Math.random, {
+      reverb: this.engine.reverbInput(),
+      setSpace: (space, fade) => this.engine.setSpace(space, fade),
+    });
+    this.engine.setSpace(defaultSpaceForScene(scene.id), Math.max(0.25, this.targetFade));
     let ambience: Ambience | null = null;
     try {
       ambience = scene.createAmbience?.(this.kit) ?? null;

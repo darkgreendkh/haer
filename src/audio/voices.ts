@@ -48,41 +48,46 @@ function noiseBurst(kit: SoundKit, dest: AudioNode, when: number, dur: number, c
   play(src, when, dur, chain, kit.rng() * Math.max(0, buf.duration - dur - 0.1));
 }
 
-/** A small songbird: a phrase of 2-5 quick rising-falling whistles around `pitch` Hz. */
+/** A small songbird: a phrase of 2-5 soft rising-falling whistles around `pitch` Hz. */
 export function birdPhrase(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; gain: number }): void {
   const notes = 2 + Math.floor(kit.rng() * 4);
   let t = when;
   for (let i = 0; i < notes; i++) {
-    const f0 = opts.pitch * kit.range(0.88, 1.15);
-    const dur = kit.range(0.06, 0.12);
-    const g = envelope(kit, out, t, opts.gain * kit.range(0.6, 1), 0.012, dur);
+    const f0 = opts.pitch * kit.range(0.88, 1.14);
+    const dur = kit.range(0.065, 0.13);
+    const g = envelope(kit, out, t, opts.gain * kit.range(0.6, 1), 0.016, dur);
     const o = osc(kit, 'sine', f0, t);
-    o.frequency.linearRampToValueAtTime(f0 * kit.range(1.15, 1.35), t + dur * 0.35);
-    o.frequency.linearRampToValueAtTime(f0 * kit.range(0.8, 0.95), t + dur);
+    o.frequency.exponentialRampToValueAtTime(f0 * kit.range(1.12, 1.3), t + dur * 0.38);
+    o.frequency.exponentialRampToValueAtTime(f0 * kit.range(0.82, 0.96), t + dur);
     o.connect(g);
     play(o, t, dur + 0.02, [g]);
-    t += dur + kit.range(0.03, 0.09);
+    t += dur + kit.range(0.035, 0.095);
   }
 }
 
-/** A gull far off: two or three "kee-ow" calls, slightly rasped. */
+/** A gull far off: two or three soft "kee-ow" calls, lightly rasped and air-softened. */
 export function gull(kit: SoundKit, out: AudioNode, when: number, opts: { gain: number }): void {
   const calls = 2 + Math.floor(kit.rng() * 2);
-  const band = kit.filter('bandpass', 1500, 1.2);
-  band.connect(out);
+  const soft = kit.filter('lowpass', 3200, 0.7);
+  soft.connect(out);
+  const band = kit.filter('bandpass', 1450, 1.1);
+  band.connect(soft);
   let t = when;
   for (let i = 0; i < calls; i++) {
-    const top = kit.range(1450, 1750);
+    const isLast = i === calls - 1;
+    const top = kit.range(1400, 1700);
     const dur = kit.range(0.32, 0.45);
-    const g = envelope(kit, band, t, opts.gain * kit.range(0.7, 1), 0.03, dur);
-    for (const [type, level] of [['triangle', 1], ['sawtooth', 0.25]] as const) {
+    const g = envelope(kit, band, t, opts.gain * kit.range(0.7, 1), 0.045, dur);
+    for (const [type, level] of [['triangle', 1], ['sawtooth', 0.12]] as const) {
       const lg = kit.gain(level);
       lg.connect(g);
-      const o = osc(kit, type, top * 0.8, t);
-      o.frequency.linearRampToValueAtTime(top, t + 0.07);
-      o.frequency.exponentialRampToValueAtTime(top * 0.55, t + dur);
+      const o = osc(kit, type, top * 0.82, t);
+      o.frequency.exponentialRampToValueAtTime(top, t + 0.08);
+      o.frequency.exponentialRampToValueAtTime(top * 0.56, t + dur);
       o.connect(lg);
-      play(o, t, dur, type === 'sawtooth' ? [lg, g] : [lg]);
+      const cleanup: AudioNode[] = type === 'sawtooth' ? [lg, g] : [lg];
+      if (isLast && type === 'sawtooth') cleanup.push(band, soft);
+      play(o, t, dur, cleanup);
     }
     t += dur + kit.range(0.12, 0.25);
   }
@@ -101,33 +106,44 @@ export function cricket(kit: SoundKit, out: AudioNode, when: number, opts: { pit
 }
 
 /**
- * A frog: a "rib-bit" of one or two short calls. Each call is a buzzy tone (sawtooth through two formant bands)
- * pulsed some 40-60 times a second, the rasp of a real frog, with a little upward pitch bend.
+ * A frog: a gentle "rib-bit" of one or two short calls. Uses a warm sine-pulsed throat tone through soft formant
+ * bands and a lowpass ceiling so it sounds organic rather than buzzer-like.
  */
 export function frog(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; gain: number }): void {
   const calls = 1 + Math.floor(kit.rng() * 2);
-  const f1 = kit.filter('bandpass', opts.pitch * 2.1, 4);
-  const f2 = kit.filter('bandpass', opts.pitch * 3.6, 5);
-  f1.connect(out);
-  f2.connect(out);
+  const warm = kit.filter('lowpass', Math.min(2600, opts.pitch * 4.5), 0.7);
+  warm.connect(out);
+  const f1 = kit.filter('bandpass', opts.pitch * 1.9, 2.8);
+  const f2 = kit.filter('bandpass', opts.pitch * 3.1, 3.2);
+  f1.connect(warm);
+  f2.connect(warm);
   let t = when;
   for (let c = 0; c < calls; c++) {
+    const isLast = c === calls - 1;
     const dur = kit.range(0.09, 0.15);
-    const g = envelope(kit, f1, t, opts.gain, 0.012, dur);
+    const g = envelope(kit, f1, t, opts.gain, 0.018, dur);
     g.connect(f2);
-    // Pulsing: an LFO swings the call's amplitude between silence and full.
-    const am = kit.gain(0.5);
+    // Smooth sinusoidal pulsing (26-38 Hz) avoids the harsh clicky harmonics of a square LFO.
+    const am = kit.gain(0.62);
     am.connect(g);
-    const lfo = osc(kit, 'square', kit.range(40, 60), t);
-    const depth = kit.gain(0.5);
+    const lfo = osc(kit, 'sine', kit.range(26, 38), t);
+    const depth = kit.gain(0.36);
     lfo.connect(depth);
     depth.connect(am.gain);
     play(lfo, t, dur, [depth]);
-    const o = osc(kit, 'sawtooth', opts.pitch, t);
-    o.frequency.linearRampToValueAtTime(opts.pitch * 1.12, t + dur);
-    o.connect(am);
-    play(o, t, dur, [am, g]);
-    t += dur + kit.range(0.05, 0.09);
+
+    const body = osc(kit, 'triangle', opts.pitch, t);
+    body.frequency.exponentialRampToValueAtTime(opts.pitch * 1.12, t + dur);
+    body.connect(am);
+    play(body, t, dur, []);
+
+    const raspGain = kit.gain(0.32);
+    raspGain.connect(am);
+    const rasp = osc(kit, 'sawtooth', opts.pitch, t);
+    rasp.frequency.exponentialRampToValueAtTime(opts.pitch * 1.12, t + dur);
+    rasp.connect(raspGain);
+    play(rasp, t, dur, isLast ? [raspGain, am, g, f1, f2, warm] : [raspGain, am, g]);
+    t += dur + kit.range(0.055, 0.095);
   }
 }
 
@@ -161,11 +177,25 @@ export function drip(kit: SoundKit, out: AudioNode, when: number, opts: { pitch:
   play(o, when, 0.1, [g]);
 }
 
-/** A bell far away: inharmonic partials with long decays. */
+/** A bell: warm bronze inharmonic partials with natural gentle beating and a soft striker tap. */
 export function bell(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; gain: number; decay: number }): void {
-  const partials: Array<[number, number]> = [[1, 1], [2, 0.5], [2.76, 0.35], [4.07, 0.2], [5.4, 0.12]];
+  // Soft clapper/striker transient gives the ring physical presence.
+  const strikeBand = kit.filter('bandpass', Math.min(6000, opts.pitch * 2.4), 2.5);
+  const strikeGain = envelope(kit, out, when, opts.gain * 0.22, 0.001, 0.018);
+  strikeBand.connect(strikeGain);
+  noiseBurst(kit, strikeBand, when, 0.022, [strikeBand, strikeGain]);
+
+  // Classic bronze partial ratios plus a slightly detuned fundamental companion for gentle acoustic shimmer.
+  const partials: Array<[number, number]> = [
+    [1, 0.72],
+    [1.0028, 0.32],
+    [2, 0.42],
+    [2.756, 0.28],
+    [4.07, 0.14],
+    [5.404, 0.08],
+  ];
   partials.forEach(([ratio, amp], i) => {
-    const decay = opts.decay / (1 + i * 0.6);
+    const decay = opts.decay / (1 + i * 0.55);
     const g = envelope(kit, out, when, opts.gain * amp, 0.004, decay);
     const o = osc(kit, 'sine', opts.pitch * ratio, when);
     o.connect(g);
@@ -244,26 +274,28 @@ export function thump(kit: SoundKit, out: AudioNode, when: number, opts: { pitch
   noiseBurst(kit, low, when, 0.09, [low, n]);
 }
 
-/** Wood (or a metal hinge, at a higher pitch) creaking: a buzzy tone whose pitch wanders, through a resonant band. */
+/** Wood (or a metal hinge, at a higher pitch) creaking: lowpass-warmed wandering friction tone through a body resonance. */
 export function creak(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; dur: number; gain: number }): void {
-  const band = kit.filter('bandpass', opts.pitch * 6, 2.5);
-  band.connect(out);
+  const warm = kit.filter('lowpass', Math.min(1800, opts.pitch * 9), 0.7);
+  warm.connect(out);
+  const band = kit.filter('bandpass', opts.pitch * 4.5, 3.2);
+  band.connect(warm);
   const g = kit.ctx.createGain();
   g.gain.value = 0;
   g.gain.setValueAtTime(0, when);
-  g.gain.linearRampToValueAtTime(opts.gain, when + 0.04);
+  g.gain.linearRampToValueAtTime(opts.gain, when + 0.05);
   const steps = 6;
   for (let i = 1; i <= steps; i++) {
-    g.gain.linearRampToValueAtTime(opts.gain * kit.range(0.4, 1), when + (opts.dur * i) / (steps + 1));
+    g.gain.linearRampToValueAtTime(opts.gain * kit.range(0.3, 0.95), when + (opts.dur * i) / (steps + 1));
   }
   g.gain.linearRampToValueAtTime(0, when + opts.dur);
   g.connect(band);
   const o = osc(kit, 'sawtooth', opts.pitch, when);
   for (let i = 1; i <= steps; i++) {
-    o.frequency.linearRampToValueAtTime(opts.pitch * kit.range(0.85, 1.25), when + (opts.dur * i) / steps);
+    o.frequency.linearRampToValueAtTime(opts.pitch * kit.range(0.86, 1.22), when + (opts.dur * i) / steps);
   }
   o.connect(g);
-  play(o, when, opts.dur, [g, band]);
+  play(o, when, opts.dur, [g, band, warm]);
 }
 
 /** Air or cloth moving: noise through a band that sweeps from one frequency to another. */

@@ -218,4 +218,35 @@ describe('scene-driven sound', () => {
     expect(gust.wind).toBeGreaterThan(calm.wind * 2);
     expect(gust.flaps).toBeGreaterThan(calm.flaps * 2);
   });
+
+  test('interior: switches acoustic space across hall, upstairs room, and terrace', () => {
+    const spaces: string[] = [];
+    const fake = new FakeAudioContext();
+    const kit = createKit(fake as unknown as AudioContext, mulberry32(5), { setSpace: (s) => spaces.push(s) });
+    const frame: FrameContext = { dt: 1 / 60, elapsed: 0, player: new THREE.Vector3(0, 0, 0), camera: new THREE.PerspectiveCamera() };
+    const amb = createInteriorAmbience(kit, interiorState({ v: 1 }));
+    amb.update(frame);
+    frame.player.set(0, 5.0, 0);
+    amb.update(frame);
+    frame.player.set(0, 9.2, 0);
+    amb.update(frame);
+    amb.dispose();
+    expect(spaces).toEqual(['hall', 'room', 'outdoor']);
+  });
+
+  test('raingarden: switches acoustic space between outdoor and greenhouse', () => {
+    const spaces: string[] = [];
+    const fake = new FakeAudioContext();
+    const kit = createKit(fake as unknown as AudioContext, mulberry32(5), { setSpace: (s) => spaces.push(s) });
+    const frame: FrameContext = { dt: 1 / 60, elapsed: 0, player: new THREE.Vector3(), camera: new THREE.PerspectiveCamera() };
+    let inside = false;
+    const amb = createRaingardenAmbience(kit, { isSheltered: () => inside });
+    amb.update(frame);
+    inside = true;
+    amb.update(frame);
+    inside = false;
+    amb.update(frame);
+    amb.dispose();
+    expect(spaces).toEqual(['outdoor', 'greenhouse', 'outdoor']);
+  });
 });

@@ -173,6 +173,17 @@ export const AUDIO = {
   portalCrossfade: 0.5,
   /** How far ahead (seconds) scattered one-shots are scheduled on the audio clock. */
   lookahead: 0.2,
-  /** Length of the looping noise buffers. */
-  noiseSeconds: 6,
+  /** Length of the looping noise buffers (long enough that no loop cadence is audible). */
+  noiseSeconds: 16,
+  /** Warm, fatigue-free master tone shaping: removes sub-bass mud and softens harsh upper-mids/highs. */
+  eq: {
+    highpassHz: 40,
+    presenceHz: 3200,
+    presenceGainDb: -2.5,
+    presenceQ: 0.9,
+    airShelfHz: 8500,
+    airShelfGainDb: -3.0,
+  },
+  /** Seconds to crossfade between acoustic spaces (e.g. hall <-> room, outdoor <-> greenhouse). */
+  spaceFade: 0.6,
 };

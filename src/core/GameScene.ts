@@ -71,8 +71,8 @@ export interface GameScene {
   stillPose?(): StillPose;
   /** Background sound while this is the current scene (see AmbienceDirector); scenes without one are silent. */
   createAmbience?(kit: SoundKit): Ambience | null;
-  /** What is underfoot at `p`, for footsteps (default 'earth'). */
-  surfaceAt?(p: THREE.Vector3Like): Surface;
+  /** What is underfoot at `p`, for footsteps (default 'earth', null = silent footsteps). */
+  surfaceAt?(p: THREE.Vector3Like): Surface | null;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
 }

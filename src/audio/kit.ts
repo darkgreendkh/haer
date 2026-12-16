@@ -1,4 +1,6 @@
+import type * as THREE from 'three';
 import { AUDIO } from '../config';
+import type { SpacePreset } from './reverb';
 
 export type NoiseColor = 'white' | 'pink' | 'brown';
 
@@ -67,6 +69,10 @@ export interface SoundKit {
   loop(buffer: AudioBuffer, out: AudioNode): AudioBufferSourceNode;
   /** rng() mapped into [a, b). */
   range(a: number, b: number): number;
+  /** Shared acoustic reverb send bus, if available. */
+  readonly reverb?: AudioNode | null;
+  /** Allows a scene with sub-zones (e.g. hall/room/terrace, greenhouse) to switch the active space. */
+  setSpace?(space: SpacePreset, fadeSeconds?: number): void;
 }
 
 const noiseCache = new WeakMap<BaseAudioContext, Map<NoiseColor, AudioBuffer>>();
@@ -82,7 +88,12 @@ function makeNoiseBuffer(ctx: BaseAudioContext, color: NoiseColor, rng: () => nu
   return buffer;
 }
 
-export function createKit(ctx: BaseAudioContext, rng: () => number = Math.random): SoundKit {
+export interface KitOptions {
+  reverb?: AudioNode | null;
+  setSpace?: (space: SpacePreset, fadeSeconds?: number) => void;
+}
+
+export function createKit(ctx: BaseAudioContext, rng: () => number = Math.random, opts: KitOptions = {}): SoundKit {
   let cache = noiseCache.get(ctx);
   if (!cache) {
     cache = new Map();
@@ -93,6 +104,8 @@ export function createKit(ctx: BaseAudioContext, rng: () => number = Math.random
     ctx,
     get now() { return ctx.currentTime; },
     rng,
+    reverb: opts.reverb ?? null,
+    setSpace: opts.setSpace,
     noise(color) {
       let b = buffers.get(color);
       if (!b) {
@@ -151,4 +164,56 @@ export function panned(kit: SoundKit, out: AudioNode, pan: number): AudioNode {
   p.pan.value = pan;
   p.connect(out);
   return p;
+}
+
+/** Creates a StereoPannerNode connected to `out`, or null if unsupported. */
+export function stereoPanner(kit: SoundKit, out: AudioNode, initialPan = 0): StereoPannerNode | null {
+  const ctx = kit.ctx as BaseAudioContext & { createStereoPanner?: () => StereoPannerNode };
+  if (typeof ctx.createStereoPanner !== 'function') return null;
+  const p = ctx.createStereoPanner();
+  p.pan.value = initialPan;
+  p.connect(out);
+  return p;
+}
+
+/**
+ * Horizontal stereo pan in [-maxPan, maxPan] for `source` relative to the listener's position and camera orientation.
+ * Positive = right ear, negative = left ear. Safe if `camera` has an uninitialised matrix (returns 0).
+ */
+export function spatialPan(
+  listener: THREE.Vector3Like,
+  camera: { matrixWorld?: { elements: ArrayLike<number> } } | null | undefined,
+  source: THREE.Vector3Like,
+  maxPan = 0.82,
+): number {
+  const dx = source.x - listener.x;
+  const dz = source.z - listener.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.15) return 0;
+  // Camera right vector is column 0 of matrixWorld: (e[0], e[1], e[2]).
+  const e = camera?.matrixWorld?.elements;
+  const rx = e ? e[0] : 1;
+  const rz = e ? e[2] : 0;
+  const rLen = Math.hypot(rx, rz);
+  if (rLen < 1e-4) return 0;
+  const dot = (dx * rx + dz * rz) / (len * rLen);
+  return Math.max(-maxPan, Math.min(maxPan, dot * maxPan));
+}
+
+/**
+ * Natural air-absorption lowpass frequency (Hz) for a sound at `distance` metres.
+ * Close sounds stay bright (`nearHz`); far sounds soften smoothly toward `farHz`.
+ */
+export function distanceCutoff(distance: number, nearHz = 14000, farHz = 1800, halfDistance = 8): number {
+  const factor = 1 / (1 + Math.max(0, distance) / Math.max(0.1, halfDistance));
+  return farHz + (nearHz - farHz) * factor;
+}
+
+/** Connects `src` to the kit's shared reverb bus at `wetGain`, if a reverb bus is attached. Returns the send node. */
+export function sendToReverb(kit: SoundKit, src: AudioNode, wetGain: number): GainNode | null {
+  if (!kit.reverb || wetGain <= 0) return null;
+  const send = kit.gain(wetGain);
+  src.connect(send);
+  send.connect(kit.reverb);
+  return send;
 }

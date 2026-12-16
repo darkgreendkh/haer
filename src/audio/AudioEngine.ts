@@ -1,5 +1,6 @@
 import { AUDIO } from '../config';
 import { rampTo } from './ramp';
+import { ReverbUnit, type SpacePreset } from './reverb';
 
 export type BusName = keyof typeof AUDIO.buses;
 const BUS_NAMES = Object.keys(AUDIO.buses) as BusName[];
@@ -24,6 +25,8 @@ export class AudioEngine {
   private _ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private readonly _buses = new Map<BusName, GainNode>();
+  private reverb: ReverbUnit | null = null;
+  private _space: SpacePreset = 'outdoor';
   private analyser: AnalyserNode | null = null;
   private meterBuf: Float32Array<ArrayBuffer> | null = null;
   private paused = false;
@@ -44,6 +47,18 @@ export class AudioEngine {
 
   /** A bus to connect into; null until unlock(). */
   bus(name: BusName): GainNode | null { return this._buses.get(name) ?? null; }
+
+  /** Shared acoustic space send input; null until unlock(). */
+  reverbInput(): AudioNode | null { return this.reverb?.input ?? null; }
+
+  /** Current acoustic space preset. */
+  get space(): SpacePreset { return this._space; }
+
+  /** Smoothly switches the shared reverb to `space` (safe before unlock; applied once unlocked). */
+  setSpace(space: SpacePreset, fadeSeconds = AUDIO.spaceFade): void {
+    this._space = space;
+    this.reverb?.setSpace(space, fadeSeconds);
+  }
 
   /** Runs `cb` once audio is unlocked (right away if it already is). */
   onUnlock(cb: () => void): void {
@@ -74,9 +89,30 @@ export class AudioEngine {
     limiter.release.value = 0.3;
     limiter.connect(ctx.destination);
 
+    // Warm anti-fatigue tone shaping: master -> HPF (clean sub-bass) -> presence dip -> soft air rolloff -> limiter.
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = AUDIO.eq.highpassHz;
+    hp.Q.value = 0.7;
+
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = AUDIO.eq.presenceHz;
+    presence.Q.value = AUDIO.eq.presenceQ;
+    presence.gain.value = AUDIO.eq.presenceGainDb;
+
+    const air = ctx.createBiquadFilter();
+    air.type = 'highshelf';
+    air.frequency.value = AUDIO.eq.airShelfHz;
+    air.gain.value = AUDIO.eq.airShelfGainDb;
+
+    hp.connect(presence);
+    presence.connect(air);
+    air.connect(limiter);
+
     const master = ctx.createGain();
     master.gain.value = 0;
-    master.connect(limiter);
+    master.connect(hp);
     this.master = master;
 
     for (const name of BUS_NAMES) {
@@ -85,6 +121,10 @@ export class AudioEngine {
       g.connect(master);
       this._buses.set(name, g);
     }
+
+    const reverb = new ReverbUnit(ctx, this._space);
+    reverb.output.connect(master);
+    this.reverb = reverb;
 
     if (this.options.meter) {
       const analyser = ctx.createAnalyser();
@@ -157,6 +197,8 @@ export class AudioEngine {
     this.doc?.removeEventListener('visibilitychange', this.onVisibility);
     if (this.suspendTimer !== null) clearTimeout(this.suspendTimer);
     this.suspendTimer = null;
+    this.reverb?.dispose();
+    this.reverb = null;
     void this._ctx?.close().catch(() => {});
     this._ctx = null;
     this.master = null;

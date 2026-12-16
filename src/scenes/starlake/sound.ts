@@ -1,14 +1,18 @@
 import type { Ambience } from '../../audio/AmbienceDirector';
-import { type SoundKit, panned } from '../../audio/kit';
+import { type SoundKit, panned, sendToReverb } from '../../audio/kit';
 import { Mix, Scatter } from '../../audio/layers';
+import { AMBIENCE_LOOPS, WILDLIFE_POOLS, canFetchAudioAssets } from '../../audio/manifest';
+import { AdaptiveSampleLoop, SamplePool } from '../../audio/samples';
 import { cricket, frog } from '../../audio/voices';
 
 /** Three crickets around you, each its own pitch and place. */
 const CRICKETS = [
-  { pitch: 4300, pan: -0.6, gain: 0.02 },
-  { pitch: 4800, pan: 0.25, gain: 0.014 },
-  { pitch: 5400, pan: 0.7, gain: 0.018 },
+  { pitch: 4300, pan: -0.6, gain: 0.015, rate: 0.96 },
+  { pitch: 4800, pan: 0.25, gain: 0.011, rate: 1.0 },
+  { pitch: 5400, pan: 0.7, gain: 0.014, rate: 1.05 },
 ];
+
+const FROG_PANS = [-0.75, -0.38, 0, 0.38, 0.75] as const;
 
 /** Output trim, measured in the browser (see the plan 6a notes). */
 const TRIM = 3;
@@ -33,24 +37,55 @@ class Bout {
 }
 
 /**
- * Starlake: a windless, still night. No steady noise at all: only now and then a cricket sings for a while, and a
- * frog calls from the reeds.
+ * Starlake: a still summer night filled with delicate, continuous insect chirping in the grass, a few closer
+ * crickets singing in gentle bouts, and occasional distant frogs calling from random positions in the reeds.
  */
 export function createStarlakeAmbience(kit: SoundKit): Ambience {
   const mix = new Mix(kit, TRIM);
+  const nightRev = sendToReverb(kit, mix.output, 0.28);
+
+  // Continuous delicate summer-night insect bed (pure high-passed night insects, no wind or rumble).
+  if (canFetchAudioAssets()) {
+    mix.add(new AdaptiveSampleLoop(kit, AMBIENCE_LOOPS.starlakeNight, { gain: 0.095, lowpassHz: 9500, fadeSeconds: 1.5 }));
+  }
+
+  const cricketPool = canFetchAudioAssets() ? new SamplePool(kit, WILDLIFE_POOLS.crickets) : null;
+  const frogPool = canFetchAudioAssets() ? new SamplePool(kit, WILDLIFE_POOLS.frogs) : null;
+  void cricketPool?.preload();
+  void frogPool?.preload();
+
   const pans: AudioNode[] = [];
   const crickets = CRICKETS.map((c) => {
     const out = panned(kit, mix.output, c.pan);
-    pans.push(out);
+    if (out !== mix.output) pans.push(out);
+    let nextRealAt = 0;
     return {
-      bout: new Bout(kit, { min: 4, max: 12 }, { min: 8, max: 25 }),
-      chirps: new Scatter(kit, { min: 0.3, max: 0.65 }, (when) => cricket(kit, out, when, { pitch: c.pitch, gain: c.gain })),
+      bout: new Bout(kit, { min: 4, max: 11 }, { min: 10, max: 26 }),
+      chirps: new Scatter(kit, { min: 0.3, max: 0.65 }, (when) => {
+        if (cricketPool && cricketPool.readyCount > 0) {
+          if (when >= nextRealAt) {
+            cricketPool.play(out, when, { gain: c.gain * 2.4, rate: c.rate, rateJitter: 0.03, gainJitter: 0.15 });
+            nextRealAt = when + 2.05;
+          }
+          return;
+        }
+        cricket(kit, out, when, { pitch: c.pitch, gain: c.gain });
+      }),
     };
   });
-  const frogOut = panned(kit, mix.output, -0.2);
-  pans.push(frogOut);
-  const frogs = new Scatter(kit, { min: 6, max: 18 }, (when) => {
-    frog(kit, frogOut, when, { pitch: kit.range(380, 520), gain: 0.04 });
+
+  const frogSoft = kit.filter('lowpass', 3600, 0.7);
+  frogSoft.connect(mix.output);
+  const frogLanes = FROG_PANS.map((pan) => {
+    const out = panned(kit, frogSoft, pan);
+    if (out !== frogSoft) pans.push(out);
+    return out;
+  });
+  // Occasional distant frog calls (every 10-24 seconds)
+  const frogs = new Scatter(kit, { min: 10, max: 24 }, (when) => {
+    const lane = frogLanes[Math.floor(kit.rng() * frogLanes.length)];
+    if (frogPool?.play(lane, when, { gain: 0.095, rateJitter: 0.08, gainJitter: 0.2 })) return;
+    frog(kit, lane, when, { pitch: kit.range(380, 520), gain: 0.035 });
   });
 
   return {
@@ -61,6 +96,8 @@ export function createStarlakeAmbience(kit: SoundKit): Ambience {
     },
     dispose() {
       mix.dispose();
+      nightRev?.disconnect();
+      frogSoft.disconnect();
       for (const p of pans) p.disconnect();
     },
   };

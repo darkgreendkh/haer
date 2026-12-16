@@ -172,6 +172,12 @@ export class FakeAudioContext {
     n.pan = new FakeParam(this, 0);
     return n;
   }
+  createConvolver(): FakeNode & { buffer: FakeBuffer | null; normalize: boolean } {
+    const n = new FakeNode(this, 'convolver') as FakeNode & { buffer: FakeBuffer | null; normalize: boolean };
+    n.buffer = null;
+    n.normalize = true;
+    return n;
+  }
   createAnalyser(): FakeNode & { fftSize: number; getFloatTimeDomainData(a: Float32Array): void } {
     const n = new FakeNode(this, 'analyser') as FakeNode & { fftSize: number; getFloatTimeDomainData(a: Float32Array): void };
     n.fftSize = 2048;
