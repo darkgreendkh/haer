@@ -29,6 +29,8 @@ export interface SkyOptions {
   stars: number;
   /** Watercolour noise strength, 1 = grassland. */
   wash: number;
+  /** Painted high cirrus & stratus layer strength (0..1, V5). Auto-disabled on starry skies if omitted. */
+  cirrus?: number;
 }
 
 export type SkyUniforms = Record<string, THREE.IUniform>;
@@ -58,6 +60,7 @@ uniform float uTime;
 uniform float uDiscRadius;
 uniform float uStars;
 uniform float uWash;
+uniform float uCirrus;
 uniform vec4 uMeteor;
 
 float hash3( vec3 p ) {
@@ -101,6 +104,22 @@ vec3 skyWash( vec3 dir ) {
   float t = smoothstep( 0.0, 0.65, pow( up, 0.8 ) + ( n1 - 0.5 ) * 0.12 * uWash * fade );
   vec3 col = mix( uHorizon, uZenith, t );
   col *= 1.0 + ( n2 - 0.5 ) * 0.1 * uWash * fade;
+
+  // High painted cirrus & stratus brushstrokes drifting slowly across the sky dome (V5).
+  if ( uCirrus > 0.001 ) {
+    vec2 dome = dir.xz / ( max( up, 0.06 ) + 0.16 );
+    vec2 flow = vec2( uTime * 0.008, uTime * 0.0022 );
+    vec3 p1 = vec3( dome.x * 0.55 - flow.x, dome.y * 1.35 - flow.y, 1.7 );
+    float warp = fbm( p1 * 0.8 + vec3( 4.1, 2.3, 0.0 ) );
+    float wisp = fbm( vec3( p1.x + warp * 0.85, p1.y * 1.45 - warp * 0.4, 3.1 ) );
+    float cirrusMask = smoothstep( 0.54, 0.82, wisp ) * smoothstep( 0.08, 0.42, up );
+    float stratus = smoothstep( 0.46, 0.78, fbm( vec3( dome * 0.35 - flow * 0.5, 6.2 ) ) )
+                  * smoothstep( 0.04, 0.22, up ) * ( 1.0 - smoothstep( 0.45, 0.85, up ) );
+    float sunSide = pow( max( dot( dir, uSunDir ), 0.0 ), 3.0 );
+    vec3 cirrusCol = mix( vec3( 0.92, 0.90, 0.87 ), vec3( 0.99, 0.86, 0.68 ), sunSide * 0.75 );
+    float cover = clamp( cirrusMask * 0.42 + stratus * 0.22, 0.0, 0.55 ) * uCirrus * fade;
+    col = mix( col, cirrusCol, cover );
+  }
   return col;
 }
 
@@ -207,6 +226,7 @@ void main() {
  */
 export function createSky(opts?: Partial<SkyOptions>): { mesh: THREE.Mesh; uniforms: SkyUniforms; update(elapsed: number): void } {
   const o = { ...GRASSLAND_SKY, ...opts };
+  const cirrus = o.cirrus !== undefined ? o.cirrus : o.stars > 0 ? 0 : 0.62;
   const uniforms: SkyUniforms = {
     uHorizon: { value: o.horizon.clone() },
     uZenith: { value: o.zenith.clone() },
@@ -216,6 +236,7 @@ export function createSky(opts?: Partial<SkyOptions>): { mesh: THREE.Mesh; unifo
     uDiscRadius: { value: o.discRadius },
     uStars: { value: o.stars },
     uWash: { value: o.wash },
+    uCirrus: { value: cirrus },
     /** Shooting star: (azimuth atan2(z, x), elevation, progress 0..1, active 0/1); inactive in every sky by default. */
     uMeteor: { value: new THREE.Vector4(0, 0, 0, 0) },
   };

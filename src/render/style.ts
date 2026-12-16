@@ -13,9 +13,9 @@ export const STYLE_PRESETS: Record<'A' | 'B' | 'C', StyleParams> = {
   /** Paler, more transparent. */
   B: { bands: 2, softness: 0.5, shadowTint: '#7d86b8', paperStrength: 0.2, outlineWidth: 0.01,
     outlineDarken: 0.65, bloomStrength: 0.45, saturation: 0.9, vignette: 0.2 },
-  /** Crisper. */
-  C: { bands: 3, softness: 0.15, shadowTint: '#5a5f96', paperStrength: 0.06, outlineWidth: 0.02,
-    outlineDarken: 0.45, bloomStrength: 0.25, saturation: 1.08, vignette: 0.25 },
+  /** Crisper storybook watercolour (default). */
+  C: { bands: 3, softness: 0.15, shadowTint: '#5a5f96', paperStrength: 0.10, outlineWidth: 0.02,
+    outlineDarken: 0.45, bloomStrength: 0.25, saturation: 1.08, vignette: 0.24 },
 };
 
 const RAMP_SIZE = 256;
@@ -28,6 +28,8 @@ export const styleUniforms = {
   uPaperStrength: { value: 0 },
   uShadowTint: { value: new THREE.Color() },
   uOutlineWidth: { value: 0 },
+  /** Drifting cloud shadow across painted outdoor surfaces (V5): (strength, time, windX, windZ). */
+  uCloudShadow: { value: new THREE.Vector4(0, 0, 1, 0.3) },
 };
 
 const ramp = new THREE.DataTexture(new Uint8Array(RAMP_SIZE), RAMP_SIZE, 1, THREE.RedFormat, THREE.UnsignedByteType);

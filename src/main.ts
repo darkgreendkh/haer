@@ -1,10 +1,12 @@
 import { Vector2, Vector3 } from 'three';
+import { BreathRhythm } from './core/BreathRhythm';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
 import type { FrameContext, GameScene, SceneContext } from './core/GameScene';
 import { Input } from './core/Input';
 import { parseParams } from './core/params';
 import { SceneManager } from './core/SceneManager';
+import { updateGlobalWind } from './core/WindField';
 import { yieldFrame } from './core/yieldFrame';
 import { InteractionSystem } from './interact/InteractionSystem';
 import { initPhysics } from './physics/PhysicsWorld';
@@ -16,6 +18,8 @@ import { registerScenes } from './scenes/registry';
 import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
+import { IntroCamera } from './ui/introCamera';
+import { OnboardingHints } from './ui/Onboarding';
 
 const NO_INTERACTABLES: readonly never[] = [];
 
@@ -35,6 +39,10 @@ async function boot(hud: Hud): Promise<void> {
   portals.setSize(initSize.x, initSize.y, engine.renderer.getPixelRatio());
   const interaction = new InteractionSystem(hud);
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
+  const intro = new IntroCamera();
+  const onboarding = new OnboardingHints();
+  const breath = new BreathRhythm();
+
   engine.onResize((w, h) => {
     postfx.setSize(w, h);
     portals.setSize(w, h, engine.renderer.getPixelRatio());
@@ -59,6 +67,13 @@ async function boot(hud: Hud): Promise<void> {
     release: (id) => { manager.release(id); },
     has: (id) => manager.has(id),
     yieldFrame,
+    sit: (seat) => {
+      if (params.still) return;
+      intro.skip();
+      interaction.clear();
+      player.sit(seat);
+    },
+    isSitting: () => player.sitting,
   };
 
   // ?debug=1 console hooks: the scene's own, plus __interact(prompt) to use whatever shows that prompt
@@ -72,14 +87,21 @@ async function boot(hud: Hud): Promise<void> {
     ...scene.debugHooks?.(player),
   });
 
+  let introPending = !params.still;
+  let enteredOnce = false;
+
   manager = new SceneManager({
     fader,
     context,
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
+      hud.setUiQuiet(false);
       interaction.clear();
+      intro.skip();
+      breath.reset();
       player.attach(scene.physics, spawn);
       portals.resetCrossing(player.position);
+      postfx.setColorScript(scene.id, true);
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
@@ -94,8 +116,12 @@ async function boot(hud: Hud): Promise<void> {
       }
     },
     onSwap: (scene, at, portalId) => {
+      hud.setUiQuiet(false);
       interaction.clear();
+      intro.skip();
+      breath.reset();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
+      postfx.setColorScript(scene.id, false);
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
   });
@@ -112,7 +138,22 @@ async function boot(hud: Hud): Promise<void> {
     hud.setPaused(true);
     input.onLockChange((locked) => {
       hud.setPaused(!locked);
-      if (!locked) interaction.clear();
+      if (locked) {
+        if (!enteredOnce) {
+          enteredOnce = true;
+          hud.markEntered();
+          // E2: gentle opening gaze lift on the very first entry into the grassland.
+          if (introPending && manager.current?.id === 'grassland') {
+            introPending = false;
+            intro.start(engine.camera.position, player.yaw);
+          } else {
+            introPending = false;
+          }
+        }
+      } else {
+        intro.skip();
+        interaction.clear();
+      }
     });
     window.addEventListener('click', () => { if (!input.locked) input.requestLock(); });
   }
@@ -122,28 +163,64 @@ async function boot(hud: Hud): Promise<void> {
   engine.start((dt, elapsed) => {
     let cur = manager.current;
     if (!cur) return;
+
+    const breathState = breath.update(dt, !params.still && player.sitting);
+    const windFrame = updateGlobalWind(elapsed, breathState);
+    postfx.update(dt, elapsed);
+
     if (!params.still) {
-      player.update(dt, input.moveInput(), input.consumeMouseDelta(), input.locked && !manager.busy);
-      cur.physics.step(dt);
-      const crossing = portals.checkCrossing(cur, player.position, player.yaw, resident);
-      if (crossing && manager.swap(crossing.sceneId, crossing.at, crossing.portalId)) {
-        portals.resetCrossing(player.position);
-        cur = manager.current!;
+      const move = input.moveInput();
+      const look = input.consumeMouseDelta();
+      const playing = input.locked && !manager.busy;
+      const moved = move.forward !== 0 || move.right !== 0 || move.jump;
+
+      if (intro.active) {
+        const skipReq = !playing || moved || Math.hypot(look.dx, look.dy) > 12;
+        const res = intro.update(dt, engine.camera, { skipRequested: skipReq });
+        if (!res.active) {
+          player.setAngles(player.yaw, res.pitch);
+        }
+        cur.physics.step(dt);
+      } else {
+        player.update(dt, move, look, playing);
+        cur.physics.step(dt);
+        if (!player.sitting) {
+          const crossing = portals.checkCrossing(cur, player.position, player.yaw, resident);
+          if (crossing && manager.swap(crossing.sceneId, crossing.at, crossing.portalId)) {
+            portals.resetCrossing(player.position);
+            cur = manager.current!;
+          }
+        }
       }
+
+      hud.setUiQuiet(player.quietSitting);
+      const hintText = onboarding.update({
+        dt,
+        playing,
+        moving: moved,
+        sitting: player.sitting,
+        introActive: intro.active,
+      });
+      hud.setHint(hintText);
     }
+
     frame.dt = dt;
     frame.elapsed = elapsed;
+    frame.breath = breathState;
+    frame.wind = windFrame;
     cur.update(frame);
     portals.updateRemote(cur, frame, resident);
+
     if (!params.still) {
       interaction.update(
         engine.camera,
         cur.physics,
         cur.interactables ?? NO_INTERACTABLES,
         input.consumeInteract(),
-        input.locked && !manager.busy,
+        input.locked && !manager.busy && !intro.active && !player.sitting,
       );
     }
+
     postfx.setScene(cur.scene);
     if (debug) engine.renderer.info.reset();
     portals.render(cur, engine.camera, resident);

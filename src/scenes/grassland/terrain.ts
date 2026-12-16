@@ -52,7 +52,7 @@ export function sampleHeightGrid(heightAt: HeightFn, size: number, samples: numb
   return grid;
 }
 
-/** Terrain mesh centred on the origin; vertex colours are grass green with noise and yellow-green patches. */
+/** Terrain mesh centred on the origin; V6 colour script: meadow green, golden grass waves, lavender hints, blue mountain rim. */
 export function buildTerrainMesh(
   heightAt: HeightFn,
   size: number,
@@ -66,18 +66,25 @@ export function buildTerrainMesh(
   const rand = mulberry32(WORLD.seed + 101);
   const patchNoise = createNoise2D(rand);
   const speckNoise = createNoise2D(rand);
-  const grass = new THREE.Color(0x4f8a35);
-  const dry = new THREE.Color(0x9aa84a);
+  const lavenderNoise = createNoise2D(rand);
+  const grass = new THREE.Color(0x4f8939);
+  const golden = new THREE.Color(0xc4b156);
+  const lavenderMeadow = new THREE.Color(0x6d7d5e);
+  const distantBlue = new THREE.Color(0x4e70a2);
   const c = new THREE.Color();
   for (let n = 0; n < pos.count; n++) {
     const x = pos.getX(n);
     const z = pos.getZ(n);
     const y = heightAt(x, z);
     pos.setY(n, y);
-    const patch = smoothstep(0.35, 0.7, patchNoise(x / 38, z / 38));
-    c.copy(grass).lerp(dry, patch * 0.7);
+    const patch = smoothstep(0.28, 0.72, patchNoise(x / 42, z / 42));
+    const lav = smoothstep(0.45, 0.85, lavenderNoise(x / 55 + 3.1, z / 55 - 1.7));
+    c.copy(grass).lerp(golden, patch * 0.72).lerp(lavenderMeadow, lav * 0.35);
+    // Outer mountain rim blends smoothly into painterly atmospheric blue-violet distance (V6).
+    const rimT = smoothstep(190, 355, Math.hypot(x, z));
+    c.lerp(distantBlue, rimT * 0.78);
     // Brightness variation from fine noise, slightly darker in hollows.
-    const v = 1 + 0.12 * speckNoise(x / 6, z / 6) + 0.01 * Math.max(-6, Math.min(6, y));
+    const v = 1 + 0.11 * speckNoise(x / 6, z / 6) + 0.01 * Math.max(-6, Math.min(6, y));
     colors[n * 3] = c.r * v;
     colors[n * 3 + 1] = c.g * v;
     colors[n * 3 + 2] = c.b * v;
