@@ -1,6 +1,32 @@
 import * as THREE from 'three';
 import { loadWorldMemory, patchWorldMemory } from '../../core/settings';
-import { disposeObject3D } from '../../render/dispose';
+
+/** The two ray queries keptLightSpot needs (PhysicsWorld provides both). */
+export interface KeptLightRays {
+  castRay(origin: THREE.Vector3Like, dir: THREE.Vector3Like, maxDist: number): number | null;
+  castRayDown(x: number, z: number, fromY?: number): number | null;
+}
+
+/** How far in front of the feet a kept light is set down. */
+export const KEPT_LIGHT_REACH = 0.85;
+
+/**
+ * Where a kept light lands when set down in front of the player (H3): `KEPT_LIGHT_REACH` ahead along `yaw`,
+ * pulled back if a wall or rail is closer, and resting on whatever surface is there (floor, step, table top).
+ * If the ground falls away ahead (deck edge, water) it is set at the player's feet instead of hanging in mid-air.
+ */
+export function keptLightSpot(rays: KeptLightRays, feet: THREE.Vector3, yaw: number, out = new THREE.Vector3()): THREE.Vector3 {
+  const dx = -Math.sin(yaw);
+  const dz = -Math.cos(yaw);
+  let dist = KEPT_LIGHT_REACH;
+  const wall = rays.castRay({ x: feet.x, y: feet.y + 0.35, z: feet.z }, { x: dx, y: 0, z: dz }, KEPT_LIGHT_REACH + 0.2);
+  if (wall !== null) dist = Math.max(0.2, wall - 0.2);
+  const x = feet.x + dx * dist;
+  const z = feet.z + dz * dist;
+  const ground = rays.castRayDown(x, z, feet.y + 0.6);
+  if (ground === null || feet.y - ground > 0.45) return out.set(feet.x, feet.y + 0.01, feet.z);
+  return out.set(x, ground + 0.01, z);
+}
 
 /** Quiet cap per world — no numbers or counters are ever shown (H3). */
 export const MAX_KEPT_LIGHTS = 8;
@@ -43,7 +69,8 @@ export class KeptLightsGroup {
       const old = this.items.shift();
       if (old) {
         old.mesh.removeFromParent();
-        disposeObject3D(old.mesh);
+        // Saucer and flame geometry (and the saucer material) are shared by every light: free only its own flame.
+        ((old.mesh.children[1] as THREE.Mesh | undefined)?.material as THREE.Material | undefined)?.dispose();
       }
     }
     this.addVisual(p);

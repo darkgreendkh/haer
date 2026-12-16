@@ -29,6 +29,22 @@ export function aspectRatioValue(aspect: PostcardAspect): number {
   return 16 / 9;
 }
 
+/** Share of the view the photo-mode frame may use: the same box is drawn on screen and cropped into the card. */
+export const PHOTO_FRAME_MAX_W = 0.84;
+export const PHOTO_FRAME_MAX_H = 0.72;
+
+/** The centred photo frame inside a `w` x `h` view, for `aspect` (what you see framed is what the card keeps). */
+export function photoFrameRect(w: number, h: number, aspect: PostcardAspect): { x: number; y: number; w: number; h: number } {
+  const ratio = aspectRatioValue(aspect);
+  let fw = w * PHOTO_FRAME_MAX_W;
+  let fh = fw / ratio;
+  if (fh > h * PHOTO_FRAME_MAX_H) {
+    fh = h * PHOTO_FRAME_MAX_H;
+    fw = fh * ratio;
+  }
+  return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh };
+}
+
 /**
  * Composes a framed watercolour storybook postcard (M1, M4, E5) from a live canvas frame using 2D canvas.
  * Purely client-side, zero server dependency.
@@ -40,18 +56,13 @@ export function composePostcard(
   const targetRatio = aspectRatioValue(opts.aspect);
   const srcW = Math.max(1, source.width);
   const srcH = Math.max(1, source.height);
-  const srcRatio = srcW / srcH;
 
-  // Centre-crop the source canvas to the requested postcard aspect.
-  let cropW = srcW;
-  let cropH = srcH;
-  if (srcRatio > targetRatio) {
-    cropW = Math.round(srcH * targetRatio);
-  } else {
-    cropH = Math.round(srcW / targetRatio);
-  }
-  const sx = Math.floor((srcW - cropW) / 2);
-  const sy = Math.floor((srcH - cropH) / 2);
+  // Crop exactly the box the photo-mode frame showed on screen (canvas pixels scale uniformly with CSS pixels).
+  const frame = photoFrameRect(srcW, srcH, opts.aspect);
+  const cropW = Math.max(1, Math.round(frame.w));
+  const cropH = Math.max(1, Math.round(frame.h));
+  const sx = Math.floor(frame.x);
+  const sy = Math.floor(frame.y);
 
   const imgW = opts.aspect === 'portrait' ? 800 : opts.aspect === 'square' ? 920 : 1200;
   const imgH = Math.round(imgW / targetRatio);

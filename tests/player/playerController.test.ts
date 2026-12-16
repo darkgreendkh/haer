@@ -191,6 +191,11 @@ test('sitting lowers eye height, allows looking around, tracks quiet minute, and
   run(player, physics, 2, IDLE, true, { dx: 100, dy: 0 });
   expect(player.yaw).toBeLessThan(0);
 
+  // Time behind the pause veil does not count toward the quiet minute.
+  for (let i = 0; i < 70; i++) player.update(1, IDLE, NO_LOOK, false);
+  expect(player.quietSitting).toBe(false);
+  expect(player.sitting).toBe(true);
+
   // Quiet minute triggers after 60 s seated.
   for (let i = 0; i < 61; i++) player.update(1, IDLE, NO_LOOK, true);
   expect(player.quietSitting).toBe(true);

@@ -17,6 +17,30 @@ const PAPER_VEIL = 'radial-gradient(ellipse at 50% 48%, rgba(248, 241, 224, 0.72
 const INK_PRIMARY = '#3f3222';
 const INK_MUTED = '#74634e';
 
+/**
+ * Soft show/hide by opacity (C5, E3). The element stays laid out so the opacity transition actually runs both
+ * ways; visibility flips to hidden only after the fade-out has finished, so hidden text never catches clicks
+ * or screen readers. Text is kept while fading out so the words dissolve instead of vanishing first.
+ */
+export function setSoftVisible(el: HTMLElement, visible: boolean, fadeMs: number): void {
+  if ((el.dataset.visible === '1') === visible && el.style.visibility !== '') return;
+  el.dataset.visible = visible ? '1' : '0';
+  el.style.transition = visible
+    ? `opacity ${fadeMs}ms ease, visibility 0s linear 0s`
+    : `opacity ${fadeMs}ms ease, visibility 0s linear ${fadeMs}ms`;
+  el.style.visibility = visible ? 'visible' : 'hidden';
+  el.style.opacity = visible ? '1' : '0';
+}
+
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+const PROMPT_FADE_MS = 260;
+const HINT_FADE_MS = 900;
+const TITLE_FADE_MS = 1200;
+const INSCRIPTION_FADE_MS = 1400;
+
 export interface HudCallbacks {
   onResume?: () => void;
   onReturnToDoor?: () => void;
@@ -252,14 +276,15 @@ export class Hud {
     this.prompt.dataset.hud = 'prompt';
     Object.assign(this.prompt.style, {
       position: 'fixed', left: '50%', top: 'calc(50% + 24px)', transform: 'translateX(-50%)',
-      display: 'none', pointerEvents: 'none', zIndex: '400',
+      display: 'block', pointerEvents: 'none', zIndex: '400',
       color: INK_PRIMARY, fontFamily: SERIF_FONT, fontSize: '15px', letterSpacing: '0.08em',
       padding: '5px 14px', borderRadius: '999px',
       background: 'rgba(248, 241, 224, 0.82)',
       border: '1px solid rgba(116, 99, 78, 0.24)',
       boxShadow: '0 2px 10px rgba(63, 50, 34, 0.12)',
-      whiteSpace: 'nowrap', opacity: '0', transition: 'opacity 260ms ease',
+      whiteSpace: 'nowrap',
     });
+    setSoftVisible(this.prompt, false, 0);
     root.appendChild(this.prompt);
 
     // Child 3: Progressive bottom hint (E3)
@@ -267,13 +292,14 @@ export class Hud {
     this.hint.dataset.hud = 'hint';
     Object.assign(this.hint.style, {
       position: 'fixed', left: '50%', bottom: '42px', transform: 'translateX(-50%)',
-      display: 'none', pointerEvents: 'none', zIndex: '400',
+      display: 'block', pointerEvents: 'none', zIndex: '400',
       color: INK_PRIMARY, fontFamily: SERIF_FONT, fontSize: '15px', letterSpacing: '0.14em',
       padding: '6px 16px', borderRadius: '999px',
       background: 'rgba(248, 241, 224, 0.72)',
       border: '1px solid rgba(116, 99, 78, 0.18)',
-      whiteSpace: 'nowrap', opacity: '0', transition: 'opacity 700ms ease',
+      whiteSpace: 'nowrap',
     });
+    setSoftVisible(this.hint, false, 0);
     root.appendChild(this.hint);
 
     // Child 4: First-arrival world name reveal (E4)
@@ -281,14 +307,14 @@ export class Hud {
     this.worldTitle.dataset.hud = 'world-title';
     Object.assign(this.worldTitle.style, {
       position: 'fixed', left: '50%', bottom: '82px', transform: 'translateX(-50%)',
-      display: 'none', flexDirection: 'column', alignItems: 'center', gap: '4px',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
       pointerEvents: 'none', zIndex: '390',
       padding: '10px 26px', borderRadius: '14px',
       background: 'rgba(248, 241, 224, 0.74)',
       border: '1px solid rgba(116, 99, 78, 0.18)',
       color: INK_PRIMARY, fontFamily: SERIF_FONT,
-      opacity: '0', transition: 'opacity 900ms ease',
     });
+    setSoftVisible(this.worldTitle, false, 0);
     this.worldTitleName = document.createElement('div');
     Object.assign(this.worldTitleName.style, { fontSize: '20px', letterSpacing: '0.22em' });
     this.worldTitleSub = document.createElement('div');
@@ -301,14 +327,14 @@ export class Hud {
     this.inscription.dataset.hud = 'inscription';
     Object.assign(this.inscription.style, {
       position: 'fixed', left: '50%', bottom: '92px', transform: 'translateX(-50%)',
-      display: 'none', pointerEvents: 'none', zIndex: '385',
+      display: 'block', pointerEvents: 'none', zIndex: '385',
       maxWidth: 'min(520px, 84vw)', textAlign: 'center',
       padding: '8px 22px', borderRadius: '999px',
       background: 'rgba(248, 241, 224, 0.68)',
       border: '1px solid rgba(116, 99, 78, 0.16)',
       color: INK_PRIMARY, fontFamily: SERIF_FONT, fontSize: '15px', letterSpacing: '0.14em',
-      opacity: '0', transition: 'opacity 1000ms ease',
     });
+    setSoftVisible(this.inscription, false, 0);
     root.appendChild(this.inscription);
 
     // Last child: Near-transparent resting crosshair that gently wakes up on targets (C5)
@@ -341,8 +367,12 @@ export class Hud {
     this.inscriptionInput.checked = c.showInscriptions;
   }
 
-  setReturningVisitor(returning: boolean): void {
+  /** M2: a quiet "欢迎回来" on the entry page, optionally naming where the last walk ended. */
+  setReturningVisitor(returning: boolean, lastWorldName?: string | null): void {
     this.returningVisitor = returning;
+    this.pauseWelcome.textContent = returning && lastWorldName
+      ? `${WELCOME_BACK_TEXT} · 上次走到了${lastWorldName}`
+      : WELCOME_BACK_TEXT;
     this.renderPauseCopy();
   }
 
@@ -363,58 +393,39 @@ export class Hud {
     this.updateCrosshair();
   }
 
-  /** Shows 'E ' + text just below the crosshair; null hides it. */
+  /** Shows 'E ' + text just below the crosshair; null fades it away. */
   setPrompt(text: string | null): void {
-    this.promptActive = text !== null;
-    if (text === null) {
-      this.prompt.textContent = '';
-      this.prompt.style.opacity = '0';
-      this.prompt.style.display = 'none';
-    } else {
-      this.prompt.textContent = `E ${text}`;
-      this.prompt.style.display = 'block';
-      this.prompt.style.opacity = '1';
+    const active = text !== null;
+    if (active) setText(this.prompt, `E ${text}`);
+    setSoftVisible(this.prompt, active, PROMPT_FADE_MS);
+    if (active !== this.promptActive) {
+      this.promptActive = active;
+      this.updateCrosshair();
     }
-    this.updateCrosshair();
   }
 
-  /** Progressive quiet hint near the bottom of the screen; null hides it. */
+  /** Progressive quiet hint near the bottom of the screen; null fades it away. */
   setHint(text: string | null): void {
-    if (text === null || this.uiQuiet) {
-      this.hint.textContent = '';
-      this.hint.style.opacity = '0';
-      this.hint.style.display = 'none';
-    } else {
-      this.hint.textContent = text;
-      this.hint.style.display = 'block';
-      this.hint.style.opacity = '1';
-    }
+    const show = text !== null && !this.uiQuiet && !this.paused;
+    if (show) setText(this.hint, text);
+    setSoftVisible(this.hint, show, HINT_FADE_MS);
   }
 
   /** Soft first-arrival world name reveal (E4). */
   setWorldTitle(title: WorldTitle | null): void {
-    if (title === null || this.uiQuiet) {
-      this.worldTitle.style.opacity = '0';
-      this.worldTitle.style.display = 'none';
-    } else {
-      this.worldTitleName.textContent = title.name;
-      this.worldTitleSub.textContent = title.subtitle;
-      this.worldTitle.style.display = 'flex';
-      this.worldTitle.style.opacity = '1';
+    const show = title !== null && !this.uiQuiet;
+    if (show) {
+      setText(this.worldTitleName, title.name);
+      setText(this.worldTitleSub, title.subtitle);
     }
+    setSoftVisible(this.worldTitle, show, TITLE_FADE_MS);
   }
 
   /** Soft seated viewpoint inscription (H5). */
   setInscription(text: string | null): void {
-    if (text === null || this.paused) {
-      this.inscription.textContent = '';
-      this.inscription.style.opacity = '0';
-      this.inscription.style.display = 'none';
-    } else {
-      this.inscription.textContent = text;
-      this.inscription.style.display = 'block';
-      this.inscription.style.opacity = '1';
-    }
+    const show = text !== null && !this.paused;
+    if (show) setText(this.inscription, text);
+    setSoftVisible(this.inscription, show, INSCRIPTION_FADE_MS);
   }
 
   /** Hides even the resting crosshair & hints when sitting quietly for a full minute (W4, C5). */

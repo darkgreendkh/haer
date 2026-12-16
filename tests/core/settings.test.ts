@@ -52,3 +52,17 @@ test('world memory persists quiet traces and handles empty storage safely', () =
   expect(loaded.snowpeakCairn).toBe(3);
   expect(loaded.raingardenLamps).toBe(true);
 });
+
+test('world memory keeps the grassland time of day and the last world (M2), tolerating bad values', () => {
+  const store = makeFakeStorage();
+  expect(loadWorldMemory(store).grasslandDayPhase).toBeNull();
+  expect(loadWorldMemory(store).lastWorld).toBeNull();
+  patchWorldMemory({ grasslandDayPhase: 0.62, lastWorld: 'starlake' }, store);
+  expect(loadWorldMemory(store).grasslandDayPhase).toBeCloseTo(0.62, 6);
+  expect(loadWorldMemory(store).lastWorld).toBe('starlake');
+  store.setItem('haer:memory:v1', JSON.stringify({ grasslandDayPhase: 1.25, lastWorld: 7 }));
+  expect(loadWorldMemory(store).grasslandDayPhase).toBeCloseTo(0.25, 6);
+  expect(loadWorldMemory(store).lastWorld).toBeNull();
+  store.setItem('haer:memory:v1', JSON.stringify({ grasslandDayPhase: 'dusk' }));
+  expect(loadWorldMemory(store).grasslandDayPhase).toBeNull();
+});

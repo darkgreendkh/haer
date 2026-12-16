@@ -97,6 +97,10 @@ export interface WorldMemory {
   keptLights: Record<string, Array<[number, number, number]>>;
   /** M5: epoch ms when the player planted a flower seed in the rain garden greenhouse. */
   greenhouseFlowerPlantedAt: number | null;
+  /** M2: the grassland's time of day (phase in [0, 1)) when last seen, so the light picks up where it was. */
+  grasslandDayPhase: number | null;
+  /** M2: the world the player was last in, for a quiet line under "欢迎回来". */
+  lastWorld: string | null;
 }
 
 export function emptyWorldMemory(): WorldMemory {
@@ -110,6 +114,8 @@ export function emptyWorldMemory(): WorldMemory {
     snowpeakSnowman: 0,
     keptLights: {},
     greenhouseFlowerPlantedAt: null,
+    grasslandDayPhase: null,
+    lastWorld: null,
   };
 }
 
@@ -147,6 +153,11 @@ export function loadWorldMemory(storage: Storage | null = getStorage()): WorldMe
         typeof parsed.greenhouseFlowerPlantedAt === 'number' && Number.isFinite(parsed.greenhouseFlowerPlantedAt)
           ? parsed.greenhouseFlowerPlantedAt
           : null,
+      grasslandDayPhase:
+        typeof parsed.grasslandDayPhase === 'number' && Number.isFinite(parsed.grasslandDayPhase)
+          ? ((parsed.grasslandDayPhase % 1) + 1) % 1
+          : null,
+      lastWorld: typeof parsed.lastWorld === 'string' ? parsed.lastWorld : null,
     };
   } catch {
     return base;

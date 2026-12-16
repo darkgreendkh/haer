@@ -1,6 +1,6 @@
 import type { JournalEntry } from '../core/journalStore';
 import type { ReleaseSpec } from '../scenes/world/releaseRitual';
-import { aspectRatioValue, triggerDownload, type PostcardAspect } from './postcard';
+import { photoFrameRect, triggerDownload, type PostcardAspect } from './postcard';
 import { WORLD_TITLES } from './worldTitles';
 
 const SERIF = '"LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", Georgia, serif';
@@ -52,6 +52,14 @@ export class PhotoJournalUi {
       boxShadow: '0 0 0 9999px rgba(32, 26, 20, 0.28)',
       display: 'none', pointerEvents: 'none',
     });
+    const dragHint = document.createElement('div');
+    dragHint.textContent = '按住画面拖动取景';
+    Object.assign(dragHint.style, {
+      position: 'absolute', left: '50%', top: '10px', transform: 'translateX(-50%)',
+      fontSize: '13px', letterSpacing: '0.14em', color: 'rgba(251, 246, 234, 0.82)',
+      textShadow: '0 1px 6px rgba(32, 26, 20, 0.5)', whiteSpace: 'nowrap',
+    });
+    this.cropBox.appendChild(dragHint);
     this.root.appendChild(this.cropBox);
 
     // Bottom photo-mode control strip (M1)
@@ -288,17 +296,9 @@ export class PhotoJournalUi {
   }
 
   private updateCropGuide(): void {
-    const ratio = aspectRatioValue(this.aspect);
-    const maxW = window.innerWidth * 0.84;
-    const maxH = window.innerHeight * 0.72;
-    let w = maxW;
-    let h = w / ratio;
-    if (h > maxH) {
-      h = maxH;
-      w = h * ratio;
-    }
-    this.cropBox.style.width = `${Math.round(w)}px`;
-    this.cropBox.style.height = `${Math.round(h)}px`;
+    const r = photoFrameRect(window.innerWidth, window.innerHeight, this.aspect);
+    this.cropBox.style.width = `${Math.round(r.w)}px`;
+    this.cropBox.style.height = `${Math.round(r.h)}px`;
   }
 
   private pillButton(label: string, primary: boolean, onClick: () => void): HTMLButtonElement {

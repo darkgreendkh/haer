@@ -33,11 +33,12 @@ import { PostFX } from './render/PostFX';
 import { STYLE_PRESETS, applyStyle } from './render/style';
 import type { WeatherMode } from './scenes/grassland/sunshower';
 import { registerScenes } from './scenes/registry';
+import { keptLightSpot } from './scenes/world/keptLights';
 import { RELEASE_BY_SCENE } from './scenes/world/releaseRitual';
 import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
-import { InscriptionDirector } from './ui/inscriptions';
+import { DISPLAY_SECONDS as INSCRIPTION_SECONDS, InscriptionDirector, SETTLE_DELAY as INSCRIPTION_DELAY } from './ui/inscriptions';
 import { IntroCamera } from './ui/introCamera';
 import { OnboardingHints } from './ui/Onboarding';
 import { PhotoJournalUi, type PhotoSettings } from './ui/PhotoJournalUi';
@@ -45,12 +46,19 @@ import { composePostcard } from './ui/postcard';
 import { WORLD_TITLES, WorldTitleTracker } from './ui/worldTitles';
 
 const NO_INTERACTABLES: readonly never[] = [];
+const STAND_STILL = { forward: 0, right: 0, run: false, jump: false } as const;
+/** Photo-mode drag-to-frame is gentler than pointer-locked looking, so small hand moves compose finely. */
+const PHOTO_DRAG_SCALE = 0.6;
 
 function recordVisitedWorld(sceneId: string): void {
   const mem = loadWorldMemory();
-  if (mem.visitedWorlds.includes(sceneId)) return;
-  patchWorldMemory({ visitedWorlds: [...mem.visitedWorlds, sceneId] });
+  if (mem.visitedWorlds.includes(sceneId) && mem.lastWorld === sceneId) return;
+  const visitedWorlds = mem.visitedWorlds.includes(sceneId) ? mem.visitedWorlds : [...mem.visitedWorlds, sceneId];
+  patchWorldMemory({ visitedWorlds, lastWorld: sceneId });
 }
+
+/** M2: how often the grassland's time of day is quietly written down (also on leaving the page). */
+const DAY_PHASE_SAVE_SECONDS = 20;
 
 function seatedRitualCue(sceneId: string, seatId: string | null): string | null {
   if (seatId === 'castle-terrace') return '坐在露台上看远山缓缓退去 · P 拍照';
@@ -86,7 +94,11 @@ async function boot(hud: Hud): Promise<void> {
   const comfort = loadComfortSettings();
   const memory = loadWorldMemory();
   hud.syncComfort(comfort);
-  if (memory.visited) hud.setReturningVisitor(true);
+  if (memory.visited) {
+    const last = memory.lastWorld ? WORLD_TITLES[memory.lastWorld]?.name ?? null : null;
+    // The walk always starts again in the grassland, so only name the last world when it was somewhere else.
+    hud.setReturningVisitor(true, memory.lastWorld !== 'grassland' ? last : null);
+  }
 
   const canvas = document.getElementById('app') as HTMLCanvasElement;
   const engine = new Engine(canvas);
@@ -214,6 +226,16 @@ async function boot(hud: Hud): Promise<void> {
   let enteredOnce = false;
   let firstSceneLoaded = false;
   let pendingCapture: ((src: HTMLCanvasElement) => void) | null = null;
+  let restoredDayPhase = false;
+  let dayPhaseSaveIn = DAY_PHASE_SAVE_SECONDS;
+  const saveDayPhase = () => {
+    const phase = manager?.resident('grassland')?.getTimeOfDay?.();
+    if (phase !== undefined && !params.still) patchWorldMemory({ grasslandDayPhase: phase });
+  };
+  window.addEventListener('pagehide', saveDayPhase);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveDayPhase();
+  });
 
   const releaseLock = () => {
     if (document.pointerLockElement) document.exitPointerLock?.();
@@ -273,6 +295,32 @@ async function boot(hud: Hud): Promise<void> {
     photoUi.showJournal(loadWorldMemory().visitedWorlds, entries);
   };
 
+  // M1: in photo mode the pointer is free for the frame's buttons, so press-and-drag on the view re-frames the shot.
+  const photoLook = { dx: 0, dy: 0 };
+  let photoDragId: number | null = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!photoUi.photoActive || photoUi.modalOpen || e.button !== 0) return;
+    photoDragId = e.pointerId;
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (photoDragId !== e.pointerId || !photoUi.photoActive) return;
+    // The painting follows the hand (as in a street-view drag): pulling it left turns the view right.
+    photoLook.dx -= e.movementX * PHOTO_DRAG_SCALE;
+    photoLook.dy -= e.movementY * PHOTO_DRAG_SCALE;
+  });
+  const endPhotoDrag = (e: PointerEvent) => {
+    if (photoDragId === e.pointerId) photoDragId = null;
+  };
+  canvas.addEventListener('pointerup', endPhotoDrag);
+  canvas.addEventListener('pointercancel', endPhotoDrag);
+  const consumePhotoLook = (): { dx: number; dy: number } => {
+    const d = { dx: photoLook.dx, dy: photoLook.dy };
+    photoLook.dx = 0;
+    photoLook.dy = 0;
+    return d;
+  };
+
   photoUi.onCapture = (settings) => capturePostcard(settings, false);
   photoUi.onExitPhoto = () => exitPhotoMode(true);
   photoUi.onModalClosed = () => {
@@ -299,6 +347,11 @@ async function boot(hud: Hud): Promise<void> {
       postfx.setColorScript(scene.id, true);
       syncSceneComfort(scene, loadComfortSettings());
       if (initialTod !== null) scene.setTimeOfDay?.(initialTod);
+      else if (!restoredDayPhase && scene.getTimeOfDay && memory.grasslandDayPhase !== null && !params.still) {
+        // M2: the light picks up where the last walk left it (once per visit; later loads keep today's light).
+        restoredDayPhase = true;
+        scene.setTimeOfDay?.(memory.grasslandDayPhase);
+      }
       if (initialWeather !== null) scene.setWeather?.(initialWeather);
       if (!params.still) recordVisitedWorld(scene.id);
       // E4: reveal poetic world title on first arrival (skip silent initial boot screen).
@@ -422,12 +475,7 @@ async function boot(hud: Hud): Promise<void> {
         });
       } else if (e.code === 'KeyL' && !player.sitting) {
         if (cur.placeKeptLight) {
-          const spot = new Vector3(
-            player.position.x - Math.sin(player.yaw) * 0.85,
-            player.position.y + 0.02,
-            player.position.z - Math.cos(player.yaw) * 0.85,
-          );
-          cur.placeKeptLight(spot);
+          cur.placeKeptLight(keptLightSpot(cur.physics, player.position, player.yaw));
         }
       } else if (e.code === 'KeyT' && player.sitting) {
         cur.waitForNextGlow?.();
@@ -441,9 +489,14 @@ async function boot(hud: Hud): Promise<void> {
     let cur = manager.current;
     if (!cur) return;
 
-    // C4: quietly adapt resolution / portal scale on sustained slow frames.
-    if (!params.still && adaptive.update(dt).changed) {
+    // C4: quietly adapt resolution / portal scale on sustained slow frames (scene loads are not the GPU's fault).
+    if (!params.still && !manager.busy && adaptive.update(dt).changed) {
       applyQuality();
+    }
+    dayPhaseSaveIn -= dt;
+    if (dayPhaseSaveIn <= 0) {
+      dayPhaseSaveIn = DAY_PHASE_SAVE_SECONDS;
+      saveDayPhase();
     }
 
     const breathState = breath.update(dt, !params.still && player.sitting);
@@ -452,20 +505,23 @@ async function boot(hud: Hud): Promise<void> {
 
     if (!params.still) {
       const move = input.moveInput();
-      const look = input.consumeMouseDelta();
+      const framing = photoUi.photoActive && !photoUi.modalOpen && !manager.busy;
+      const lockedLook = input.consumeMouseDelta();
+      const look = framing ? consumePhotoLook() : lockedLook;
       const playing = input.locked && !manager.busy;
       const moved = move.forward !== 0 || move.right !== 0 || move.jump;
 
       if (intro.active) {
-        const skipReq = !playing || moved || Math.hypot(look.dx, look.dy) > 12;
-        const res = intro.update(dt, engine.camera, { skipRequested: skipReq });
+        const hurry = moved || Math.hypot(look.dx, look.dy) > 12;
+        const res = intro.update(dt, engine.camera, { skipRequested: !playing, hurry });
         if (!res.active) {
           player.setAngles(player.yaw, res.pitch);
         }
         cur.physics.step(dt);
       } else {
         const speedScale = softBoundaryScale(cur.id, player.position, player.yaw, move.forward, move.right);
-        player.update(dt, move, look, playing, speedScale);
+        // While framing a photo the feet stay put (typing a caption must not walk you away) but the view turns.
+        player.update(dt, framing ? STAND_STILL : move, look, playing || framing, speedScale);
         // W6: subtle slow-train sway while seated on the castle's upper terrace.
         if (player.sitting && player.currentSeatId === 'castle-terrace' && !activeComfort.reducedMotion) {
           engine.camera.position.y += Math.sin(elapsed * 1.15) * 0.022;
@@ -490,8 +546,11 @@ async function boot(hud: Hud): Promise<void> {
         sitting: player.sitting,
         introActive: intro.active,
       });
+      // One quiet line at a time while seated: the sit hint, then the inscription, then (briefly) what you could do here.
+      const cueFrom = activeComfort.showInscriptions ? INSCRIPTION_DELAY + INSCRIPTION_SECONDS + 1.5 : 6.5;
       const ritualCue =
-        hintText === null && playing && player.sitting && !player.quietSitting && player.sitDuration > 6.5 && player.sitDuration < 14.5
+        hintText === null && playing && player.sitting && !player.quietSitting &&
+        player.sitDuration > cueFrom && player.sitDuration < cueFrom + 8
           ? seatedRitualCue(cur.id, player.currentSeatId)
           : null;
       hud.setHint(hintText ?? ritualCue);

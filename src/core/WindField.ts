@@ -72,14 +72,23 @@ export interface WindFrame {
   gustAt(x: number, z: number): number;
 }
 
-/** Updates the shared wind uniform once per frame and returns the WindFrame handle for scenes. */
+let frameElapsed = 0;
+/** One handle reused every frame (no per-frame object or closure). */
+const sharedWindFrame: WindFrame = {
+  macro: 0.5,
+  gustAt(x: number, z: number) {
+    return sampleWindGust(x, z, frameElapsed, sharedWindFrame.macro);
+  },
+};
+
+/**
+ * Updates the shared wind uniform once per frame and returns the WindFrame handle for scenes. The handle is
+ * shared and reflects the latest call, so read it during the frame rather than keeping old values around.
+ */
 export function updateGlobalWind(elapsed: number, breath?: BreathState): WindFrame {
   const macro = macroWindWave(elapsed, breath);
   windUniforms.uMacroGust.value = macro;
-  return {
-    macro,
-    gustAt(x: number, z: number) {
-      return sampleWindGust(x, z, elapsed, macro);
-    },
-  };
+  frameElapsed = elapsed;
+  sharedWindFrame.macro = macro;
+  return sharedWindFrame;
 }

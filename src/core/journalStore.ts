@@ -46,7 +46,16 @@ export class JournalStore {
     await new Promise<void>((resolve) => {
       try {
         const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).put(entry);
+        const store = tx.objectStore(STORE_NAME);
+        store.put(entry);
+        // The sketchbook only ever shows the newest MAX_ENTRIES pages: let older ones go so storage stays small.
+        const all = store.getAll();
+        all.onsuccess = () => {
+          const items = (all.result as JournalEntry[]) ?? [];
+          if (items.length <= MAX_ENTRIES) return;
+          items.sort((a, b) => b.createdAt - a.createdAt);
+          for (const old of items.slice(MAX_ENTRIES)) store.delete(old.id);
+        };
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       } catch {

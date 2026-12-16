@@ -216,7 +216,9 @@ export class GrasslandScene implements GameScene {
   /** Applies V1 time-of-day keyframes to sky, fog, sun, hemisphere light, clouds, mountains and shafts. */
   private applyTimeOfDay(phase: number): void {
     const s = sampleGrasslandTime(phase, this.timeSample);
-    this.scene.background = s.horizon.clone();
+    // Recolour in place: this runs every frame, so no new Color per frame.
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(s.horizon);
+    else this.scene.background = s.horizon.clone();
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(s.horizon);
     if (this.sky) {
       (this.sky.uniforms.uHorizon.value as THREE.Color).copy(s.horizon);
@@ -262,9 +264,17 @@ export class GrasslandScene implements GameScene {
   waitForNextGlow(): void {
     const sunset = 0.41;
     const sunrise = 0.89;
-    const distToSunset = (sunset - this.dayPhase + 1) % 1;
-    const distToSunrise = (sunrise - this.dayPhase + 1) % 1;
-    this.waitTargetPhase = distToSunset < distToSunrise ? sunset : sunrise;
+    // A glow you are already sitting in (or just past) is not the one to wait for: aim at the following one.
+    const ahead = (target: number) => {
+      const d = (target - this.dayPhase + 1) % 1;
+      return d < 0.03 ? d + 1 : d;
+    };
+    this.waitTargetPhase = ahead(sunset) < ahead(sunrise) ? sunset : sunrise;
+  }
+
+  /** Current day phase in [0, 1) (M2 remembers it between visits). */
+  getTimeOfDay(): number {
+    return this.dayPhase;
   }
 
   setWeather(mode: 'auto' | 'clear' | 'sunshower' | 'rainbow'): void {
@@ -325,8 +335,8 @@ export class GrasslandScene implements GameScene {
   update(frame: FrameContext): void {
     if (this.waitTargetPhase !== null) {
       const rem = (this.waitTargetPhase - this.dayPhase + 1) % 1;
-      const step = frame.dt * 0.022; // gentle ~12-18 s glide toward sunrise/sunset
-      if (rem <= step || rem > 0.99) {
+      const step = frame.dt * 0.022; // gentle ~12-21 s glide toward sunrise/sunset
+      if (rem <= step) {
         this.dayPhase = this.waitTargetPhase;
         this.waitTargetPhase = null;
       } else {

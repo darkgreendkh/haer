@@ -43,12 +43,13 @@ export const SEAT_INSCRIPTIONS: Record<string, readonly string[]> = {
   ],
 };
 
-const SETTLE_DELAY = 3.2;
-const DISPLAY_SECONDS = 8.0;
+/** Starts just after the brief "移动起身" sit hint (4 s) has faded, so the two lines never share the screen. */
+export const SETTLE_DELAY = 4.6;
+export const DISPLAY_SECONDS = 8.0;
 
 /**
  * Quiet storybook inscription director (H5):
- * After sitting at a viewpoint for ~3.2 s, softly reveals one short descriptive line for ~8 s, then fades away.
+ * After sitting at a viewpoint for ~4.6 s, softly reveals one short descriptive line for ~8 s, then fades away.
  */
 export class InscriptionDirector {
   private seatId: string | null = null;

@@ -279,7 +279,8 @@ export class PlayerController {
         this.standUp();
         return;
       }
-      this._sitDuration += dt;
+      // Only time actually spent looking at the view counts (the pause veil or a paper card does not).
+      if (enabled) this._sitDuration += dt;
       if (!this.quietFired && this._sitDuration >= QUIET_SIT_SECONDS) {
         this.quietFired = true;
         this.onQuietMinute?.(this.seat.id);

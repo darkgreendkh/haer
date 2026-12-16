@@ -8,6 +8,11 @@ const START_PITCH = -0.22;
 const END_PITCH = 0.04;
 /** Gentle forward drift (metres) along initial facing during the opening glide. */
 const START_BACK_OFFSET = 0.7;
+/**
+ * Seconds a hurried glide takes to settle. Cutting the glide dead on the first key press would jump the eye
+ * up to 0.7 m forward in one frame; instead it eases the rest of the way in about a third of a second.
+ */
+export const INTRO_HURRY_SECONDS = 0.35;
 
 function easeOutCubic(t: number): number {
   const u = 1 - Math.min(1, Math.max(0, t));
@@ -23,6 +28,7 @@ export class IntroCamera {
   private _active = false;
   private basePos = { x: 0, y: 0, z: 0 };
   private baseYaw = 0;
+  private hurryRate = 0;
 
   get active(): boolean {
     return this._active;
@@ -33,6 +39,7 @@ export class IntroCamera {
     this.basePos = { x: eye.x, y: eye.y, z: eye.z };
     this.baseYaw = yaw;
     this.elapsed = 0;
+    this.hurryRate = 0;
     this._active = true;
   }
 
@@ -43,12 +50,13 @@ export class IntroCamera {
 
   /**
    * Advances the glide and writes the camera pose. Returns true while active, false once finished (the caller
-   * hands pitch/yaw back to the player controller cleanly).
+   * hands pitch/yaw back to the player controller cleanly). `skipRequested` ends it at once (e.g. paused, nobody
+   * is watching); `hurry` (the player moved or looked) eases the remainder out in INTRO_HURRY_SECONDS.
    */
   update(
     dt: number,
     camera: THREE.PerspectiveCamera,
-    opts?: { skipRequested?: boolean },
+    opts?: { skipRequested?: boolean; hurry?: boolean },
   ): { active: boolean; pitch: number } {
     if (!this._active) return { active: false, pitch: END_PITCH };
     if (opts?.skipRequested) {
@@ -56,8 +64,11 @@ export class IntroCamera {
       const u = easeOutCubic(this.elapsed / INTRO_DURATION);
       return { active: false, pitch: START_PITCH + (END_PITCH - START_PITCH) * u };
     }
+    if (opts?.hurry && this.hurryRate === 0) {
+      this.hurryRate = Math.max(1, (INTRO_DURATION - this.elapsed) / INTRO_HURRY_SECONDS);
+    }
 
-    this.elapsed = Math.min(INTRO_DURATION, this.elapsed + dt);
+    this.elapsed = Math.min(INTRO_DURATION, this.elapsed + dt * Math.max(1, this.hurryRate));
     const u = easeOutCubic(this.elapsed / INTRO_DURATION);
     const pitch = START_PITCH + (END_PITCH - START_PITCH) * u;
     const back = START_BACK_OFFSET * (1 - u);

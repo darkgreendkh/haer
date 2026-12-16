@@ -91,6 +91,8 @@ export interface GameScene {
   /** Optional Phase 2/3 comfort & ritual hooks (keeps portal worlds lazily code-split). */
   setReducedMotion?(reduced: boolean): void;
   setTimeOfDay?(t: number): void;
+  /** Current time-of-day phase in [0, 1) for scenes whose light moves (M2 remembers it). */
+  getTimeOfDay?(): number;
   setWeather?(mode: 'auto' | 'clear' | 'sunshower' | 'rainbow'): void;
   spawnRelease?(): void;
   placeKeptLight?(pos: THREE.Vector3): void | boolean;
