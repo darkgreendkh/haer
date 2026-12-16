@@ -42,7 +42,7 @@ export function createClouds(
   seed: number,
   count = DEFAULT_COUNT,
   opts?: CloudOptions,
-): { group: THREE.Group; update(dt: number, windScale?: number): void } {
+): { group: THREE.Group; update(dt: number, windScale?: number): void; setTint(color: THREE.Color): void } {
   const rng = mulberry32(seed);
   const color = opts?.color ?? CLOUD_COLOR;
   const minHeight = opts?.minHeight ?? MIN_HEIGHT;
@@ -109,6 +109,11 @@ export function createClouds(
     else group.add(cloud);
   }
 
+  const baseColor = new THREE.Color(color);
+  const setTint = (tint: THREE.Color): void => {
+    material.color.copy(baseColor).multiply(tint);
+  };
+
   const drift = (cloud: THREE.Object3D, dt: number, windScale: number): void => {
     cloud.position.x += DRIFT_SPEED * windScale * dt;
     if (cloud.position.x > fieldRadius) cloud.position.x -= 2 * fieldRadius;
@@ -118,6 +123,7 @@ export function createClouds(
   if (!merged) {
     return {
       group,
+      setTint,
       update(dt: number, windScale = 1) {
         for (const cloud of group.children) drift(cloud, dt, windScale);
       },
@@ -145,6 +151,7 @@ export function createClouds(
 
   return {
     group,
+    setTint,
     update(dt: number, windScale = 1) {
       for (const cloud of clouds) drift(cloud, dt, windScale);
       writeInstances();

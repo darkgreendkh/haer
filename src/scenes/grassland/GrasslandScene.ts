@@ -9,11 +9,20 @@ import { disposeObject3D } from '../../render/dispose';
 import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
 import { followShadow } from '../../render/shadowFollow';
+import { createLightShafts } from '../../render/sunShafts';
+import {
+  DAY_CYCLE_SECONDS,
+  INITIAL_DAY_PHASE,
+  createTimeSample,
+  liveLightUniforms,
+  sampleGrasslandTime,
+} from '../../render/timeOfDay';
 import { stillCameraPose } from '../../ui/still';
 import { Castle } from './castle/Castle';
 import { createClouds } from './clouds';
 import { type Flowers, createFlowers } from './flowers';
 import { type GrassField, createGrassField } from './grass';
+import { type MountainRange, createMountainRange } from './mountains';
 import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
@@ -43,12 +52,18 @@ export class GrasslandScene implements GameScene {
   readonly scene = new THREE.Scene();
   private _physics?: PhysicsWorld;
   private sun?: THREE.DirectionalLight;
+  private hemi?: THREE.HemisphereLight;
   private sky?: ReturnType<typeof createSky>;
   private clouds?: ReturnType<typeof createClouds>;
+  private mountains?: MountainRange;
+  private shafts?: ReturnType<typeof createLightShafts>;
   private grass?: GrassField;
   private foregroundFlowers?: Flowers;
   private props?: Props;
   private _castle?: Castle;
+  private dayPhase = INITIAL_DAY_PHASE;
+  private readonly timeSample = createTimeSample();
+  private reducedMotion = false;
   /** Cached so the per-frame read in main.ts allocates nothing. */
   private _interactables: readonly Interactable[] = [];
 
@@ -64,12 +79,29 @@ export class GrasslandScene implements GameScene {
     this.scene.fog = new THREE.Fog(HORIZON_COLOR, RENDER.fogNear, RENDER.fogFar);
     this.sky = createSky();
     this.clouds = createClouds(WORLD.seed);
-    this.scene.add(this.sky.mesh, this.clouds.group);
+    this.mountains = createMountainRange();
+    this.scene.add(this.sky.mesh, this.clouds.group, this.mountains.group);
 
-    this.scene.add(new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity));
+    this.hemi = new THREE.HemisphereLight(LIGHTING.hemiSky, LIGHTING.hemiGround, LIGHTING.hemiIntensity);
+    this.scene.add(this.hemi);
     const sun = createSunLight();
     this.sun = sun;
     this.scene.add(sun, sun.target);
+
+    // V2: sweeping golden afternoon sun shafts descending beyond the meadow hills (1 draw call).
+    this.shafts = createLightShafts(
+      'grassland-sun-shafts',
+      [
+        { origin: [145, 118, -145], direction: [-0.72, -0.56, 0.25], length: 175, widthTop: 18, widthBottom: 46, phase: 0.1 },
+        { origin: [120, 112, -55], direction: [-0.72, -0.56, 0.25], length: 168, widthTop: 16, widthBottom: 42, phase: 0.45 },
+        { origin: [85, 108, -210], direction: [-0.72, -0.56, 0.25], length: 172, widthTop: 20, widthBottom: 48, phase: 0.78 },
+      ],
+      0xffe6b6,
+      0.16,
+    );
+    this.scene.add(this.shafts.mesh);
+    this.applyTimeOfDay(this.dayPhase);
+    await ctx.yieldFrame?.();
 
     this.scene.add(
       buildTerrainMesh(
@@ -147,11 +179,56 @@ export class GrasslandScene implements GameScene {
     this.scene.add(this.foregroundFlowers.group);
 
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
+    await ctx.yieldFrame?.();
     const spawnPos = this.getSpawn(spawnId).position;
     this.grass.prefill(spawnPos);
-    followShadow(sun, spawnPos);
+    followShadow(sun, spawnPos, this.timeSample.sunDir);
 
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
+  }
+
+  /** Applies V1 time-of-day keyframes to sky, fog, sun, hemisphere light, clouds, mountains and shafts. */
+  private applyTimeOfDay(phase: number): void {
+    const s = sampleGrasslandTime(phase, this.timeSample);
+    this.scene.background = s.horizon.clone();
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(s.horizon);
+    if (this.sky) {
+      (this.sky.uniforms.uHorizon.value as THREE.Color).copy(s.horizon);
+      (this.sky.uniforms.uZenith.value as THREE.Color).copy(s.zenith);
+      (this.sky.uniforms.uSunGlow.value as THREE.Color).copy(s.sunGlow);
+      (this.sky.uniforms.uSunDir.value as THREE.Vector3).copy(s.sunDir);
+      this.sky.uniforms.uStars.value = s.stars;
+      this.sky.uniforms.uCirrus.value = s.cirrus;
+    }
+    if (this.sun) {
+      this.sun.color.copy(s.sunColor);
+      this.sun.intensity = s.sunIntensity;
+    }
+    if (this.hemi) {
+      this.hemi.color.copy(s.hemiSky);
+      this.hemi.groundColor.copy(s.hemiGround);
+      this.hemi.intensity = s.hemiIntensity;
+    }
+    this.clouds?.setTint(s.cloudTint);
+    this.mountains?.setPalette(s.mountainNear, s.mountainFar, s.horizon);
+    if (this.shafts) {
+      this.shafts.setColor(s.sunGlow);
+      this.shafts.setOpacity(this.reducedMotion ? 0 : s.shaftOpacity * 0.45);
+    }
+    liveLightUniforms.uLiveSunDir.value.copy(s.sunDir);
+    liveLightUniforms.uLiveSunColor.value.copy(s.sunColor);
+  }
+
+  setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+    if (this.shafts) {
+      this.shafts.setOpacity(reduced ? 0 : this.timeSample.shaftOpacity * 0.45);
+    }
+  }
+
+  setTimeOfDay(t: number): void {
+    this.dayPhase = ((t % 1) + 1) % 1;
+    this.applyTimeOfDay(this.dayPhase);
   }
 
   /** The walking castle (created in load()); undefined before that. */
@@ -185,18 +262,26 @@ export class GrasslandScene implements GameScene {
         if (exit) player.teleport(exit.position, exit.yaw);
         return exit ?? null;
       },
+      __setTimeOfDay: (t: number) => {
+        this.dayPhase = ((t % 1) + 1) % 1;
+        this.applyTimeOfDay(this.dayPhase);
+        return this.dayPhase;
+      },
     };
   }
 
   update(frame: FrameContext): void {
+    this.dayPhase = (this.dayPhase + frame.dt / DAY_CYCLE_SECONDS) % 1;
+    this.applyTimeOfDay(this.dayPhase);
     this.sky?.update(frame.elapsed);
     const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
     this.clouds?.update(frame.dt, cloudWind);
+    this.shafts?.update(frame.elapsed);
     this.grass?.update(frame.elapsed, frame.player);
     this.foregroundFlowers?.update(frame.elapsed);
     this.props?.update(frame.elapsed);
     this._castle?.update(frame.dt, frame.elapsed, frame.player);
-    if (this.sun) followShadow(this.sun, frame.player);
+    if (this.sun) followShadow(this.sun, frame.player, this.timeSample.sunDir);
   }
 
   dispose(): void {
@@ -207,6 +292,8 @@ export class GrasslandScene implements GameScene {
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
     this.foregroundFlowers?.dispose();
+    this.mountains?.dispose();
+    this.shafts?.dispose();
     this.props?.dispose();
     disposeObject3D(this.scene);
     this._physics?.dispose();

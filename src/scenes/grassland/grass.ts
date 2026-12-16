@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { GRASS } from '../../config';
 import { hash2, mulberry32 } from '../../core/random';
 import { GLOBAL_GUST_SCALE, GLOBAL_GUST_SPEED, GLOBAL_WIND_DIR, windUniforms } from '../../core/WindField';
+import { comfortUniforms } from '../../core/settings';
 import { createPaintedMaterial } from '../../render/painted';
+import { liveLightUniforms } from '../../render/timeOfDay';
 import type { HeightFn } from './terrain';
 
 const BLADES_PER_CHUNK = GRASS.bladesPerM2 * GRASS.chunkSize * GRASS.chunkSize;
@@ -146,17 +148,21 @@ const VERT_PARS = /* glsl */ `
 uniform vec2 uPlayer;
 uniform float uFadeStart;
 uniform float uFadeEnd;
+uniform float uMotionScale;
 varying float vBladeT;
 varying float vGustWave;
+varying vec3 vGrassWorldPos;
 ${WIND_GLSL}
 `;
 
 // Wind is computed in world space from the blade base and mapped back into instance space, so the
 // later instancing, shadow-coordinate and fog chunks all see the same bent blade.
+// L5: blades within 1.35 m of the player gently part away from their feet and spring back as they pass.
 const VERT_BEGIN = /* glsl */ `
 vec3 transformed = vec3( position );
 vBladeT = position.y;
 vGustWave = 0.0;
+vGrassWorldPos = vec3( 0.0 );
 #ifdef USE_INSTANCING
 {
   vec3 base = instanceMatrix[ 3 ].xyz;
@@ -164,12 +170,20 @@ vGustWave = 0.0;
   float bladeH = length( im[ 1 ] );
   // Tip offset per metre of blade; the bend grows with the square of the height along the blade.
   vGustWave = windGustAt( base );
-  float bend = windBend( base );
+  float bend = windBend( base ) * uMotionScale;
   vec2 d = uWindDir * bend * bladeH * position.y * position.y;
+  // L5: gentle parting around the player's footsteps
+  vec2 fromPlayer = base.xz - uPlayer;
+  float pDist = length( fromPlayer );
+  float part = 1.0 - smoothstep( 0.25, 1.35, pDist );
+  vec2 pushDir = pDist > 0.001 ? fromPlayer / pDist : uWindDir;
+  d += pushDir * ( part * 0.58 * bladeH * position.y );
   // Drop the tip as it leans so the blade keeps roughly its length.
   vec3 windW = vec3( d.x, -0.5 * dot( d, d ) / max( bladeH, 1e-3 ), d.y );
   transformed += inverse( im ) * windW;
-  transformed *= 1.0 - smoothstep( uFadeStart, uFadeEnd, distance( base.xz, uPlayer ) );
+  float fadeK = 1.0 - smoothstep( uFadeStart, uFadeEnd, pDist );
+  transformed *= fadeK;
+  vGrassWorldPos = base + im * transformed;
 }
 #endif
 `;
@@ -178,8 +192,11 @@ const FRAG_PARS = /* glsl */ `
 #include <common>
 uniform vec3 uRootColor;
 uniform vec3 uTipColor;
+uniform vec3 uLiveSunDir;
+uniform vec3 uLiveSunColor;
 varying float vBladeT;
 varying float vGustWave;
+varying vec3 vGrassWorldPos;
 `;
 
 const FRAG_COLOR = /* glsl */ `
@@ -187,6 +204,10 @@ const FRAG_COLOR = /* glsl */ `
 // V6: gusts sweep golden sunlight across the bent grass tips.
 vec3 waveTip = mix( uTipColor, vec3( 0.86, 0.78, 0.39 ), vGustWave * 0.42 );
 diffuseColor.rgb *= mix( uRootColor, waveTip, vBladeT );
+// V2: warm sunlit backlight translucency on grass tips when looking toward the low sun.
+vec3 grassView = normalize( cameraPosition - vGrassWorldPos );
+float backLit = pow( max( dot( -grassView, uLiveSunDir ), 0.0 ), 3.0 ) * max( uLiveSunDir.y * 2.2, 0.0 );
+diffuseColor.rgb += uLiveSunColor * ( backLit * 0.28 * vBladeT * vBladeT );
 `;
 
 // Double-sided blades keep their up-facing normal on both faces instead of flipping it.
@@ -246,6 +267,9 @@ export function createGrassField(opts: { heightAt: HeightFn; seed: number }): Gr
     uGustSpeed: { value: GUST_SPEED },
     uGustScale: { value: GUST_SCALE },
     uMacroGust: windUniforms.uMacroGust,
+    uMotionScale: comfortUniforms.uMotionScale,
+    uLiveSunDir: liveLightUniforms.uLiveSunDir,
+    uLiveSunColor: liveLightUniforms.uLiveSunColor,
     uRootColor: { value: new THREE.Color(ROOT_COLOR) },
     uTipColor: { value: new THREE.Color(TIP_COLOR) },
   };

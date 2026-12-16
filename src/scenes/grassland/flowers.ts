@@ -3,6 +3,7 @@ import { FLOWERS } from '../../config';
 import { mulberry32 } from '../../core/random';
 import { windUniforms } from '../../core/WindField';
 import { createPaintedMaterial } from '../../render/painted';
+import { liveLightUniforms } from '../../render/timeOfDay';
 import { FRAG_NORMAL, GUST_SCALE, GUST_SPEED, WIND_DIR, WIND_GLSL } from './grass';
 import type { HeightFn } from './terrain';
 
@@ -17,6 +18,7 @@ const VERT_PARS = /* glsl */ `
 #include <common>
 uniform float uAmp;
 attribute float aHeadK;
+varying vec3 vFlowerWorldPos;
 ${WIND_GLSL}
 `;
 
@@ -24,6 +26,7 @@ ${WIND_GLSL}
 // Head vertices grow around the stem top by aHeadK (per instance, so head radius is independent of stem height).
 const VERT_BEGIN = /* glsl */ `
 vec3 transformed = vec3( position );
+vFlowerWorldPos = vec3( 0.0 );
 #ifdef FLOWER_HEAD
 transformed = vec3( 0.0, 1.0, 0.0 ) + ( position - vec3( 0.0, 1.0, 0.0 ) ) * aHeadK;
 #endif
@@ -36,8 +39,24 @@ transformed = vec3( 0.0, 1.0, 0.0 ) + ( position - vec3( 0.0, 1.0, 0.0 ) ) * aHe
   vec2 d = uWindDir * windBend( base ) * uAmp * h * t * t;
   vec3 windW = vec3( d.x, -0.5 * dot( d, d ) / max( h, 1e-3 ), d.y );
   transformed += inverse( im ) * windW;
+  vFlowerWorldPos = base + im * transformed;
 }
 #endif
+`;
+
+const HEAD_FRAG_PARS = /* glsl */ `
+#include <common>
+uniform vec3 uLiveSunDir;
+uniform vec3 uLiveSunColor;
+varying vec3 vFlowerWorldPos;
+`;
+
+const HEAD_FRAG_COLOR = /* glsl */ `
+#include <color_fragment>
+// V2: sunlit petal translucency when looking back toward the sun.
+vec3 flView = normalize( cameraPosition - vFlowerWorldPos );
+float petalBack = pow( max( dot( -flView, uLiveSunDir ), 0.0 ), 3.0 ) * max( uLiveSunDir.y * 2.0, 0.0 );
+diffuseColor.rgb += uLiveSunColor * ( petalBack * 0.25 );
 `;
 
 function createFlowerMaterial(color: THREE.ColorRepresentation, uniforms: Record<string, THREE.IUniform>, head = false): THREE.MeshToonMaterial {
@@ -50,6 +69,11 @@ function createFlowerMaterial(color: THREE.ColorRepresentation, uniforms: Record
       .replace('#include <common>', (head ? '#define FLOWER_HEAD\n' : '') + VERT_PARS)
       .replace('#include <begin_vertex>', VERT_BEGIN);
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', FRAG_NORMAL);
+    if (head) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', HEAD_FRAG_PARS)
+        .replace('#include <color_fragment>', HEAD_FRAG_COLOR);
+    }
   };
   mat.customProgramCacheKey = () => (head ? 'painted-flower-head' : 'painted-flower');
   return mat;
@@ -115,6 +139,8 @@ export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: 
     uGustSpeed: { value: GUST_SPEED },
     uGustScale: { value: GUST_SCALE },
     uMacroGust: windUniforms.uMacroGust,
+    uLiveSunDir: liveLightUniforms.uLiveSunDir,
+    uLiveSunColor: liveLightUniforms.uLiveSunColor,
     uAmp: { value: WIND_AMPLITUDE },
   };
   const stemGeo = createStemGeometry();

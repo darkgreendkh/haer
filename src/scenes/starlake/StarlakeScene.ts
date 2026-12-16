@@ -63,11 +63,40 @@ export class StarlakeScene extends WorldScene {
     this.scene.add(buildStarlakeTerrain(layout));
     await ctx.yieldFrame();
 
-    // Stage 4: the lake
+    // Stage 4: the lake (+ L5 gentle shoreline ripples as the player walks near the water's edge)
     const ripples = new RippleRings(STARLAKE.ripples);
     const lake = createLake(layout, sky.uniforms, ripples);
     this.scene.add(lake.mesh);
-    this.onUpdate((frame) => lake.update(frame.elapsed));
+    let lastShoreRipple = -Infinity;
+    let prevPx = NaN;
+    let prevPz = NaN;
+    const moonDir = MOON_DIR.clone();
+    this.onUpdate((frame) => {
+      // V1: gentle moonrise drift across the night sky over ~12 min.
+      const rise = 0.08 * Math.sin(frame.elapsed * 0.0022);
+      moonDir.set(MOON_DIR.x - rise * 0.4, MOON_DIR.y + rise, MOON_DIR.z).normalize();
+      (sky.uniforms.uSunDir.value as THREE.Vector3).copy(moonDir);
+
+      lake.update(frame.elapsed);
+      if (!frame.remote) {
+        const px = frame.player.x;
+        const pz = frame.player.z;
+        const moved = Number.isNaN(prevPx) ? 0 : Math.hypot(px - prevPx, pz - prevPz);
+        prevPx = px;
+        prevPz = pz;
+        if (moved > 0.015 && frame.elapsed - lastShoreRipple >= 0.45) {
+          const ang = Math.atan2(pz, px);
+          const shoreR = layout.shoreRadiusAt(ang);
+          const r = Math.hypot(px, pz);
+          if (r <= shoreR + 2.2 && frame.player.y < layout.waterY + 1.0) {
+            const rx = Math.cos(ang) * (shoreR - 0.6);
+            const rz = Math.sin(ang) * (shoreR - 0.6);
+            ripples.spawn(rx, rz, 0.55);
+            lastShoreRipple = frame.elapsed;
+          }
+        }
+      }
+    });
     this.onDispose(() => lake.dispose());
     await ctx.yieldFrame();
 

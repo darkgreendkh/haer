@@ -36,18 +36,42 @@ export class SeasideScene extends WorldScene {
     this.stillTarget = new THREE.Vector3(0, 2.2, -16);
     await ctx.yieldFrame();
 
-    // Stage 2: Sky, clouds, fog, and warm afternoon lighting
-    this.scene.background = HORIZON_COLOR.clone();
-    this.scene.fog = new THREE.Fog(HORIZON_COLOR, 90, 560);
+    // Stage 2: Sky, clouds, fog, and warm afternoon lighting (V1: gently warms toward golden sunset over time)
+    const horizonBase = HORIZON_COLOR.clone();
+    const horizonSunset = new THREE.Color(0xebaa82);
+    const zenithBase = new THREE.Color(0x7fa8d6);
+    const zenithSunset = new THREE.Color(0x526b9e);
+    const sunBase = new THREE.Color(0xffe8c2);
+    const sunSunset = new THREE.Color(0xffbe7e);
+    const fog = new THREE.Fog(horizonBase.clone(), 90, 560);
+    this.scene.background = horizonBase.clone();
+    this.scene.fog = fog;
     this.scene.add(new THREE.HemisphereLight(0xdbeaff, 0x8a7d68, 0.72));
-    this.addKeyLight({ color: 0xffe8c2, intensity: 3.6, direction: SEASIDE_SUN_DIR });
+    const keyLight = this.addKeyLight({ color: 0xffe8c2, intensity: 3.6, direction: SEASIDE_SUN_DIR });
 
     const sky = createSky();
     this.scene.add(sky.mesh);
     const clouds = createClouds(SEASIDE.seed, 6);
     disableFrustumCulling(clouds.group);
     this.scene.add(clouds.group);
+    const curHorizon = new THREE.Color();
+    const curZenith = new THREE.Color();
+    const curCloudTint = new THREE.Color();
+    const sunsetCloudTint = new THREE.Color(0xffd2b4);
+    const whiteTint = new THREE.Color(0xffffff);
     this.onUpdate((frame) => {
+      // Gentle 12-minute oscillation between sunny afternoon and golden coastal sunset.
+      const golden = 0.5 - 0.5 * Math.cos((frame.elapsed * Math.PI * 2) / 720);
+      curHorizon.copy(horizonBase).lerp(horizonSunset, golden * 0.72);
+      curZenith.copy(zenithBase).lerp(zenithSunset, golden * 0.65);
+      (this.scene.background as THREE.Color).copy(curHorizon);
+      fog.color.copy(curHorizon);
+      (sky.uniforms.uHorizon.value as THREE.Color).copy(curHorizon);
+      (sky.uniforms.uZenith.value as THREE.Color).copy(curZenith);
+      keyLight.color.copy(sunBase).lerp(sunSunset, golden * 0.75);
+      keyLight.intensity = 3.6 - golden * 0.65;
+      curCloudTint.copy(whiteTint).lerp(sunsetCloudTint, golden * 0.7);
+      clouds.setTint(curCloudTint);
       sky.update(frame.elapsed);
       const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
       clouds.update(frame.dt, cloudWind);
