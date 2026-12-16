@@ -25,7 +25,13 @@ function makeFakeStorage(): Storage {
 test('comfort settings clamp to safe bounds and persist cleanly', () => {
   const store = makeFakeStorage();
   const clamped = sanitizeComfort({ fovDeg: 140, mouseSensitivityScale: 0.1, walkSpeed: 9, reducedMotion: true });
-  expect(clamped).toEqual({ fovDeg: 90, mouseSensitivityScale: 0.5, walkSpeed: 4.0, reducedMotion: true });
+  expect(clamped).toEqual({
+    fovDeg: 90,
+    mouseSensitivityScale: 0.5,
+    walkSpeed: 4.0,
+    reducedMotion: true,
+    showInscriptions: true,
+  });
 
   saveComfortSettings(clamped, store);
   const loaded = loadComfortSettings(store);

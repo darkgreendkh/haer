@@ -12,6 +12,8 @@ export interface ComfortSettings {
   walkSpeed: number;
   /** Disables opening camera glide, light shafts, and calms foliage waves. */
   reducedMotion: boolean;
+  /** Shows quiet descriptive inscriptions while seated at viewpoints (H5). */
+  showInscriptions: boolean;
 }
 
 export const DEFAULT_COMFORT: ComfortSettings = {
@@ -19,6 +21,7 @@ export const DEFAULT_COMFORT: ComfortSettings = {
   mouseSensitivityScale: 1,
   walkSpeed: PLAYER.walkSpeed,
   reducedMotion: false,
+  showInscriptions: true,
 };
 
 /** Live mutable comfort settings read by movement & camera without plumbing through every helper. */
@@ -39,6 +42,7 @@ export function sanitizeComfort(raw: Partial<ComfortSettings> | null | undefined
     mouseSensitivityScale: clamp(raw?.mouseSensitivityScale ?? DEFAULT_COMFORT.mouseSensitivityScale, 0.5, 1.8),
     walkSpeed: clamp(raw?.walkSpeed ?? DEFAULT_COMFORT.walkSpeed, 2.0, 4.0),
     reducedMotion: Boolean(raw?.reducedMotion ?? DEFAULT_COMFORT.reducedMotion),
+    showInscriptions: raw?.showInscriptions === undefined ? DEFAULT_COMFORT.showInscriptions : Boolean(raw.showInscriptions),
   };
 }
 
@@ -83,21 +87,29 @@ export function saveComfortSettings(settings: ComfortSettings, storage: Storage 
 
 export interface WorldMemory {
   visited: boolean;
+  visitedWorlds: string[];
   starlakeLanterns: boolean[];
   raingardenLamps: boolean;
   snowpeakLantern: boolean;
   snowpeakCairn: number;
   snowpeakSnowman: number;
+  /** H3: persistent small glowing lights placed by the player per scene. */
+  keptLights: Record<string, Array<[number, number, number]>>;
+  /** M5: epoch ms when the player planted a flower seed in the rain garden greenhouse. */
+  greenhouseFlowerPlantedAt: number | null;
 }
 
 export function emptyWorldMemory(): WorldMemory {
   return {
     visited: false,
+    visitedWorlds: [],
     starlakeLanterns: [false, false, false, false],
     raingardenLamps: false,
     snowpeakLantern: false,
     snowpeakCairn: 0,
     snowpeakSnowman: 0,
+    keptLights: {},
+    greenhouseFlowerPlantedAt: null,
   };
 }
 
@@ -108,8 +120,21 @@ export function loadWorldMemory(storage: Storage | null = getStorage()): WorldMe
     const raw = storage.getItem(MEMORY_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<WorldMemory>;
+    const keptLights: Record<string, Array<[number, number, number]>> = {};
+    if (parsed.keptLights && typeof parsed.keptLights === 'object') {
+      for (const [k, list] of Object.entries(parsed.keptLights)) {
+        if (Array.isArray(list)) {
+          keptLights[k] = list
+            .filter((p): p is [number, number, number] => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite))
+            .slice(0, 8);
+        }
+      }
+    }
     return {
       visited: Boolean(parsed.visited),
+      visitedWorlds: Array.isArray(parsed.visitedWorlds)
+        ? parsed.visitedWorlds.filter((v): v is string => typeof v === 'string')
+        : [],
       starlakeLanterns: Array.isArray(parsed.starlakeLanterns) && parsed.starlakeLanterns.length === 4
         ? parsed.starlakeLanterns.map(Boolean)
         : base.starlakeLanterns,
@@ -117,6 +142,11 @@ export function loadWorldMemory(storage: Storage | null = getStorage()): WorldMe
       snowpeakLantern: Boolean(parsed.snowpeakLantern),
       snowpeakCairn: clamp(Math.floor(parsed.snowpeakCairn ?? 0), 0, 5),
       snowpeakSnowman: clamp(Math.floor(parsed.snowpeakSnowman ?? 0), 0, 3),
+      keptLights,
+      greenhouseFlowerPlantedAt:
+        typeof parsed.greenhouseFlowerPlantedAt === 'number' && Number.isFinite(parsed.greenhouseFlowerPlantedAt)
+          ? parsed.greenhouseFlowerPlantedAt
+          : null,
     };
   } catch {
     return base;
