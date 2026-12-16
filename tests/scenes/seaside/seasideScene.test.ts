@@ -78,6 +78,7 @@ test('stays within the draw-call and triangle budget', async () => {
   await scene.load(makeCtx());
   const { drawCalls, triangles, shadowLights } = sceneBudget(scene.scene);
   expect(shadowLights).toBe(1);
+  expect(scene.surfaceAt(new THREE.Vector3())).toBeNull();
   expect(drawCalls).toBeLessThanOrEqual(SEASIDE.maxDrawCalls);
   expect(triangles).toBeLessThanOrEqual(SEASIDE.maxTriangles);
   scene.dispose();

@@ -205,3 +205,31 @@ test('a door whose target is null shows no prompt and does not open', () => {
   door.dispose();
   physics.dispose();
 });
+
+test('hideLeafWhenOpen: the leaf shows only while shut, and cannot be picked while hidden', async () => {
+  await initPhysics();
+  const physics = new PhysicsWorld();
+  const door = new PortalDoor({
+    id: 'd',
+    anchor: { position: [0, 0, 0], rotY: 0 },
+    physics,
+    target: () => ({ sceneId: 'x', portalId: 'd' }),
+    ready: () => true,
+    preparingPrompt: '',
+    leafColor: 0x523520,
+    frameColor: 0xc99c47,
+    hideLeafWhenOpen: true,
+  });
+  const pivot = door.group.getObjectByName('portal-door-leaf-pivot')!;
+  door.update(0, new THREE.Vector3(0, 0, -5));
+  expect(pivot.visible).toBe(true);
+  door.interactable.interact();
+  door.update(0.1, new THREE.Vector3(0, 0, -5));
+  expect(pivot.visible).toBe(false);
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 1, -5), new THREE.Vector3(0, 0, 1));
+  door.group.updateMatrixWorld(true);
+  const hits = ray.intersectObject(pivot, true);
+  expect(hits).toHaveLength(0);
+  door.dispose();
+  physics.dispose();
+});

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { Ambience } from '../../audio/AmbienceDirector';
+import type { SoundKit } from '../../audio/kit';
+import type { Surface } from '../../audio/sfxLibrary';
 import { LIGHTING, RENDER, WORLD } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
 import type { Interactable } from '../../interact/Interactable';
@@ -25,6 +28,7 @@ import { type GrassField, createGrassField } from './grass';
 import { type MountainRange, createMountainRange } from './mountains';
 import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
+import { createGrasslandAmbience } from './sound';
 import { createSunshower } from './sunshower';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
 import { createButterflies, createSkyBirds } from '../world/creatures';
@@ -280,6 +284,15 @@ export class GrasslandScene implements GameScene {
       if (porch) return porch;
     }
     return { position: new THREE.Vector3(0, heightAt(0, 0), 0), yaw: 0 };
+  }
+
+  createAmbience(kit: SoundKit): Ambience {
+    return createGrasslandAmbience(kit);
+  }
+
+  /** Grass, or wood when up on the castle's porch and stairs. */
+  surfaceAt(p: THREE.Vector3Like): Surface {
+    return p.y > heightAt(p.x, p.z) + 0.35 ? 'wood' : 'grass';
   }
 
   stillPose(): StillPose {

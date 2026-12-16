@@ -20,7 +20,15 @@ export interface PortalDoorOptions {
   preparingPrompt: string;
   leafColor: number;
   frameColor: number;
+  /**
+   * Show the leaf only while the door is shut. For the side of a linked pair whose leaf should never be seen open:
+   * the hall's magic door, so that opening it you see a single leaf, the far world's, swinging away from you.
+   */
+  hideLeafWhenOpen?: boolean;
 }
+
+/** Leaf centre plane, just in front of the threshold (z = 0) so both twins' shut leaves sit where the other's would. */
+const LEAF_Z = -0.1;
 
 const MAX_SWING_RAD = THREE.MathUtils.degToRad(95);
 
@@ -37,6 +45,7 @@ export class PortalDoor implements Portal {
 
   private readonly opts: PortalDoorOptions;
   private readonly leafPivot: THREE.Group;
+  private readonly leafMesh: THREE.Mesh;
   private readonly shut: DoorShut;
 
   private toggle = new Toggle(PORTAL.openTime, false);
@@ -71,10 +80,10 @@ export class PortalDoor implements Portal {
       .build('portal-door-frame', darken(opts.frameColor));
     this.anchor.add(frame);
 
-    // 2. Hinged door leaf (hinge on +X edge, swings toward -Z into the scene)
+    // 2. Hinged door leaf at the threshold (hinge on +X edge, swings toward -Z into the scene)
     this.leafPivot = new THREE.Group();
     this.leafPivot.name = 'portal-door-leaf-pivot';
-    this.leafPivot.position.set(W / 2, 0, -D + 0.06);
+    this.leafPivot.position.set(W / 2, 0, LEAF_Z);
 
     const leafW = W - 0.02;
     const leafH = H - 0.02;
@@ -90,6 +99,7 @@ export class PortalDoor implements Portal {
       .sphere(0.055, opts.frameColor, -W + 0.18, 1.08, leafT / 2 + 0.05, 8)
       .build('portal-door-leaf', darken(opts.leafColor));
     this.leafPivot.add(leaf);
+    this.leafMesh = leaf;
     this.anchor.add(this.leafPivot);
 
     // 3. Portal surface box (behind threshold: z in [0, surfaceDepth])
@@ -102,9 +112,9 @@ export class PortalDoor implements Portal {
     this.shut = new DoorShut(opts.physics, { x: ax + closedLocal.x, y: ay + closedLocal.y, z: az + closedLocal.z },
       opts.anchor.rotY, { x: W / 2, y: H / 2, z: 0.08 });
 
-    // 5. Interactable (aim at the door leaf)
+    // 5. Interactable: the whole doorway (frame, leaf, opening), so a hidden or swung-away leaf is never the target
     this.interactable = {
-      object: this.leafPivot,
+      object: this.anchor,
       prompt: () => this.getPrompt(),
       interact: () => this.onInteract(),
     };
@@ -195,6 +205,14 @@ export class PortalDoor implements Portal {
   private applyVisualAndCollider(): void {
     const o = this.openness;
     this.leafPivot.rotation.y = -o * MAX_SWING_RAD;
+    if (this.opts.hideLeafWhenOpen) {
+      const show = o <= 0;
+      this.leafPivot.visible = show;
+      // Raycasts ignore visibility: a hidden leaf must not be picked either.
+      this.leafMesh.traverse((m) => {
+        if (m instanceof THREE.Mesh) m.raycast = show ? THREE.Mesh.prototype.raycast : () => {};
+      });
+    }
     if (!this.disposed) this.shut.sync(o <= 0, this.tooCloseToClose());
   }
 }

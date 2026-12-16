@@ -14,8 +14,8 @@ const PEAK_STRENGTH = 3;
  * the prayer flags (both get it as the uniform uWindDir) and the snow thrown up by the props. Never mutate it.
  */
 export const WIND_DIR = new THREE.Vector3(0.88, 0, -0.46).normalize();
-/** The drifting snow sinks a little as it blows (vertical part added to WIND_DIR before normalising). */
-const DRIFT_DIP = -0.09;
+/** The snow falls as it blows (vertical part added to WIND_DIR before normalising): a steady, visible snowfall. */
+const DRIFT_DIP = -0.3;
 /** The prayer flags' cloth lifts a little as it blows (vertical part added to WIND_DIR before normalising). */
 const FLAG_LIFT = 0.08;
 
@@ -73,7 +73,7 @@ export function createWind(): Wind {
 // ============================================================================
 
 const DRIFT_BOX_XZ = 34;
-const DRIFT_BOX_Y = 5.0;
+const DRIFT_BOX_Y = 9.0;
 const DRIFT_BASE_SPEED = 4.4;
 const PIXELS_PER_METRE = 800;
 
@@ -97,20 +97,20 @@ void main() {
   float ph = aSeed.y * 6.2831853 + uTime * ( 1.4 + 0.5 * uStrength );
   vec3 swirl = vec3( sin( ph ) * 0.4, cos( ph * 1.3 ) * 0.25, cos( ph ) * 0.4 ) * swirlAmp;
 
-  // Wrap around the camera from 2 m below the eye (just under a standing player's feet) to 3 m above it, so the
-  // drifting snow skims the ground instead of being buried in it.
+  // Wrap around the camera from 2 m below the eye (just under a standing player's feet) to 7 m above it, so snow
+  // falls from overhead and skims the ground instead of being buried in it.
   vec3 origin = uCamera - vec3( box.x * 0.5, 2.0, box.z * 0.5 );
   vec3 world = mod( position + adv + swirl - origin, box ) + origin;
 
   // Fade near the wrap walls so grains never pop in or out.
   vec3 rel = ( world - origin ) / box;
   vec3 edge = smoothstep( vec3( 0.0 ), vec3( 0.12 ), rel ) * smoothstep( vec3( 1.0 ), vec3( 0.88 ), rel );
-  vAlpha = edge.x * edge.y * edge.z * ( 0.48 + 0.12 * min( uStrength, 3.0 ) );
+  vAlpha = edge.x * edge.y * edge.z * ( 0.7 + 0.1 * min( uStrength, 3.0 ) );
 
   vec4 mv = viewMatrix * vec4( world, 1.0 );
   gl_Position = projectionMatrix * mv;
-  float diam = ( 0.032 + 0.022 * aSeed.z ) * ( 0.9 + 0.1 * uStrength );
-  gl_PointSize = clamp( diam * ${PIXELS_PER_METRE.toFixed(1)} / max( -mv.z, 0.2 ), 1.2, 14.0 );
+  float diam = ( 0.05 + 0.035 * aSeed.z ) * ( 0.9 + 0.1 * uStrength );
+  gl_PointSize = clamp( diam * ${PIXELS_PER_METRE.toFixed(1)} / max( -mv.z, 0.2 ), 1.6, 18.0 );
 }
 `;
 
@@ -122,8 +122,8 @@ void main() {
   float r = length( gl_PointCoord - 0.5 ) * 2.0;
   if ( r > 1.0 ) discard;
   float a = vAlpha * ( 1.0 - smoothstep( 0.35, 1.0, r ) );
-  // Cool white snow grain under the 0.85 bloom threshold.
-  gl_FragColor = vec4( vec3( 0.74, 0.78, 0.83 ), a );
+  // Cool white snowflake, just under the 0.85 bloom threshold.
+  gl_FragColor = vec4( vec3( 0.8, 0.83, 0.88 ), a );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

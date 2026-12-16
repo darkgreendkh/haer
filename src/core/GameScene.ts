@@ -1,4 +1,7 @@
 import type * as THREE from 'three';
+import type { Ambience } from '../audio/AmbienceDirector';
+import type { SoundKit } from '../audio/kit';
+import type { Surface } from '../audio/sfxLibrary';
 import type { BreathState } from './BreathRhythm';
 import type { WindFrame } from './WindField';
 import type { Interactable } from '../interact/Interactable';
@@ -79,6 +82,10 @@ export interface GameScene {
   readonly portals?: readonly Portal[];
   /** Fixed camera for ?still=1. */
   stillPose?(): StillPose;
+  /** Background sound while this is the current scene (see AmbienceDirector); scenes without one are silent. */
+  createAmbience?(kit: SoundKit): Ambience | null;
+  /** What is underfoot at `p`, for footsteps (default 'earth', null = silent footsteps). */
+  surfaceAt?(p: THREE.Vector3Like): Surface | null;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
   /** Optional Phase 2/3 comfort & ritual hooks (keeps portal worlds lazily code-split). */

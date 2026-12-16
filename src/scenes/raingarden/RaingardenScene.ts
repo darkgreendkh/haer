@@ -23,9 +23,10 @@ import {
   buildWallsAndHedges,
 } from './garden';
 import { buildGreenhousePlants, createGreenhouse } from './greenhouse';
-import { FOG_FAR, FOG_NEAR, createRaingardenLayout } from './layout';
+import { FOG_FAR, FOG_NEAR, GRAVEL_HALF_WIDTH, createRaingardenLayout } from './layout';
 import { buildRaingardenClutter, createRaingardenProps } from './props';
 import { createRain } from './rain';
+import { createRaingardenAmbience } from './sound';
 import { FOG_COLOR, createGardenWater, createSplashes } from './water';
 
 /** Overcast light from high above, a little from the south-east. */
@@ -43,6 +44,12 @@ export class RaingardenScene extends WorldScene {
     // Stage 1: layout
     const layout = createRaingardenLayout(RAINGARDEN.seed);
     this.places = layout.paths;
+    this.ambience = (kit) => createRaingardenAmbience(kit, layout);
+    this.ground = (p) => {
+      if (layout.isSheltered(p)) return 'stone';
+      if (layout.puddles.some((d) => Math.hypot(p.x - d.center[0], p.z - d.center[1]) <= d.radius)) return 'puddle';
+      return layout.gravelDistance(p.x, p.z) <= GRAVEL_HALF_WIDTH ? 'gravel' : 'grass';
+    };
     this.stillTarget = new THREE.Vector3(0, 2.2, 0);
     await ctx.yieldFrame();
 

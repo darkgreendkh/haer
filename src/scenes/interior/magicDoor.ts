@@ -26,6 +26,7 @@ export function createMagicDoor(layout: Layout, ctx: SceneContext, physics: Phys
     preparingPrompt: '门后的世界正在准备…',
     leafColor: 0x523520,
     frameColor: 0xc99c47,
+    hideLeafWhenOpen: true,
   });
 
   // Spill light just inside the threshold (0.6 m inward along local -Z, 1.6 m high).

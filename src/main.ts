@@ -1,5 +1,10 @@
 import { Vector2, Vector3 } from 'three';
-import { RENDER, WORLD } from './config';
+import { AmbienceDirector } from './audio/AmbienceDirector';
+import { AudioEngine } from './audio/AudioEngine';
+import { setCueListener } from './audio/cue';
+import { Footsteps } from './audio/Footsteps';
+import { Sfx } from './audio/SfxPlayer';
+import { AUDIO, RENDER, WORLD } from './config';
 import { BreathRhythm } from './core/BreathRhythm';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
@@ -91,7 +96,39 @@ async function boot(hud: Hud): Promise<void> {
   const postfx = new PostFX(engine.renderer, engine.camera);
   const portals = new PortalSystem(engine.renderer);
   const adaptive = new AdaptiveQuality();
-  const interaction = new InteractionSystem(hud);
+  const audio = new AudioEngine({ meter: params.debug });
+  const ambience = new AmbienceDirector(audio);
+  const sfx = new Sfx(audio);
+  setCueListener((name) => sfx.play(name));
+  const interaction = new InteractionSystem(hud, (item, prompt) => sfx.interaction(item, prompt));
+  const SCENE_STEP_SCALE: Record<string, number> = {
+    starlake: 0.42,
+    interior: 0.82,
+  };
+  let surfaceScene: GameScene | null = null;
+  const footsteps = new Footsteps((weight) => {
+    if (!surfaceScene) return;
+    const surface = surfaceScene.surfaceAt ? surfaceScene.surfaceAt(player.position) : 'earth';
+    if (surface === null) return;
+    sfx.step(surface, weight * (SCENE_STEP_SCALE[surfaceScene.id] ?? 1));
+  });
+  // Browsers only allow sound after a user gesture: the first click or key press lets it rise.
+  const unlockAudio = (): void => audio.unlock();
+  window.addEventListener('pointerdown', unlockAudio, true);
+  window.addEventListener('keydown', unlockAudio, true);
+  audio.onUnlock(() => {
+    if (manager?.current) sfx.preloadScene(manager.current.id);
+  });
+  if (params.debug) {
+    (window as unknown as Record<string, unknown>).__audio = {
+      state: () => audio.ctx?.state ?? 'locked',
+      scene: () => ambience.currentId,
+      space: () => audio.space,
+      fading: () => ambience.fadingCount,
+      level: () => audio.level(),
+      peak: () => audio.peak(),
+    };
+  }
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
   const intro = new IntroCamera();
   const onboarding = new OnboardingHints();
@@ -132,7 +169,10 @@ async function boot(hud: Hud): Promise<void> {
     camera: engine.camera,
     renderTarget: postfx.sceneTarget,
     goTo: (id, spawnId) => { void manager.goTo(id, spawnId).catch(console.error); },
-    preload: (id) => { void manager.preload(id); },
+    preload: (id) => {
+      sfx.preloadScene(id);
+      void manager.preload(id);
+    },
     isReady: (id) => manager.isReady(id),
     release: (id) => { manager.release(id); },
     has: (id) => manager.has(id),
@@ -152,6 +192,7 @@ async function boot(hud: Hud): Promise<void> {
     __interact: (prompt: string) => {
       const item = scene.interactables?.find((it) => it.prompt() === prompt);
       item?.interact();
+      if (item) sfx.interaction(item, prompt);
       return item !== undefined;
     },
     ...scene.debugHooks?.(player),
@@ -242,9 +283,13 @@ async function boot(hud: Hud): Promise<void> {
   manager = new SceneManager({
     fader,
     context,
+    onLeave: () => ambience.leave(AUDIO.sceneFadeOut),
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
       hud.setUiQuiet(false);
+      ambience.enter(scene, AUDIO.sceneFadeIn);
+      sfx.preloadScene(scene.id);
+      footsteps.reset();
       interaction.clear();
       intro.skip();
       breath.reset();
@@ -279,6 +324,9 @@ async function boot(hud: Hud): Promise<void> {
       intro.skip();
       breath.reset();
       inscriptions.reset();
+      ambience.crossfade(scene, AUDIO.portalCrossfade);
+      sfx.preloadScene(scene.id);
+      footsteps.reset();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
       postfx.setColorScript(scene.id, false);
       syncSceneComfort(scene, loadComfortSettings());
@@ -300,6 +348,7 @@ async function boot(hud: Hud): Promise<void> {
     hud.setCrosshairEnabled(false);
   } else {
     hud.setPaused(true);
+    audio.setPaused(true);
     hud.setCallbacks({
       onResume: () => { if (!input.locked) input.requestLock(); },
       onReturnToDoor: () => {
@@ -325,7 +374,9 @@ async function boot(hud: Hud): Promise<void> {
       },
     });
     input.onLockChange((locked) => {
-      hud.setPaused(!locked && !photoUi.photoActive && !photoUi.modalOpen);
+      const paused = !locked && !photoUi.photoActive && !photoUi.modalOpen;
+      hud.setPaused(paused);
+      audio.setPaused(paused);
       if (locked) {
         if (!enteredOnce) {
           enteredOnce = true;
@@ -459,6 +510,12 @@ async function boot(hud: Hud): Promise<void> {
     frame.wind = windFrame;
     frame.seatedId = !params.still && player.sitting ? player.currentSeatId : null;
     cur.update(frame);
+    ambience.update(frame);
+    if (!params.still) {
+      surfaceScene = cur;
+      if (player.sitting) footsteps.reset();
+      else footsteps.update(dt, player.position, player.onGround);
+    }
     portals.updateRemote(cur, frame, resident);
 
     if (!params.still) {

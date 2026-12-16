@@ -28,6 +28,7 @@ function setup(failLoadOf?: string) {
     context: {} as SceneContext,
     onEnter: (s) => { log.push(`enter:${s.id}`); },
     onSwap: (s) => { log.push(`swap:${s.id}`); },
+    onLeave: (s) => { log.push(`leave:${s.id}`); },
   });
   mgr.register('a', () => make('a'));
   mgr.register('b', () => make('b'));
@@ -40,7 +41,7 @@ describe('SceneManager', () => {
     await mgr.goTo('a');
     log.length = 0;
     expect(await mgr.goTo('b')).toBe(true);
-    expect(log).toEqual(['out', 'dispose:a', 'load:b', 'enter:b', 'in']);
+    expect(log).toEqual(['leave:a', 'out', 'dispose:a', 'load:b', 'enter:b', 'in']);
     expect(mgr.current?.id).toBe('b');
   });
 

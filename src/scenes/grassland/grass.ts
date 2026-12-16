@@ -143,6 +143,32 @@ float windBend( vec3 base ) {
 }
 `;
 
+/** JS twin of grassHash/grassNoise in WIND_GLSL (same formula; GPU float precision differs, so same rhythm, not same phase). */
+function grassNoiseJs(x: number, z: number): number {
+  const hash = (a: number, b: number) => {
+    const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  let fx = x - ix;
+  let fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx);
+  fz = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz) + (hash(ix + 1, iz) - hash(ix, iz)) * fx;
+  const b = hash(ix, iz + 1) + (hash(ix + 1, iz + 1) - hash(ix, iz + 1)) * fx;
+  return a + (b - a) * fz;
+}
+
+/** The scrolling gust of windBend() at world (x, z) and time t, in [0, 1]: drives the grassland wind sound. */
+export function gustAt(x: number, z: number, t: number): number {
+  const gx = (x - t * GUST_SPEED) * GUST_SCALE;
+  const gz = z * GUST_SCALE;
+  const n = 0.65 * grassNoiseJs(gx, gz) + 0.35 * grassNoiseJs(gx * 2.3 + 5, gz * 2.3 + 5);
+  const u = Math.min(1, Math.max(0, (n - 0.35) / (0.8 - 0.35)));
+  return u * u * (3 - 2 * u);
+}
+
 const VERT_PARS = /* glsl */ `
 #include <common>
 uniform vec2 uPlayer;

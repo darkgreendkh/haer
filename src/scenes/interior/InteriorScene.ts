@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { Ambience } from '../../audio/AmbienceDirector';
+import type { SoundKit } from '../../audio/kit';
+import type { Surface } from '../../audio/sfxLibrary';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { INTERIOR, RENDER } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
@@ -16,9 +19,10 @@ import { HORIZON_COLOR } from '../grassland/sky';
 import { KeptLightsGroup } from '../world/keptLights';
 import { createBackdrop } from './backdrop';
 import { createBedroom } from './bedroom';
-import { createHall } from './hall';
+import { CLOCK_POS, FIREPLACE_POS, createHall } from './hall';
 import { INTERIOR_PALETTE, createLayout, type Layout, type RoomId, type ShellBox, type ShellGroup } from './layout';
 import { createMagicDoor } from './magicDoor';
+import { createInteriorAmbience } from './sound';
 import { WORLD_DIAL, magicDoorState } from './magicDoorState';
 import { createStudy } from './study';
 import { createTerrace } from './terrace';
@@ -78,6 +82,7 @@ export class InteriorScene implements GameScene {
   private readonly _portals: Portal[] = [];
   private readonly updaters: Array<(frame: FrameContext) => void> = [];
   private readonly disposers: Array<() => void> = [];
+  private fireLevel: () => number = () => 1;
 
   get physics(): PhysicsWorld {
     if (!this._physics) throw new Error('InteriorScene.physics read before load()');
@@ -182,18 +187,17 @@ export class InteriorScene implements GameScene {
     await ctx.yieldFrame();
 
     // Room furnishings, lights, colliders, and interactables (yield between rooms)
-    this.mountRoom(
-      createHall(layout, {
-        isOpen: () => magic.door.isOpen,
-        worldReady: () => {
-          const id = WORLD_DIAL[magicDoorState.dial].id;
-          return !ctx.has(id) || ctx.isReady(id);
-        },
-        sit: ctx.sit,
-        isSitting: ctx.isSitting,
-      }),
-      physics,
-    );
+    const hall = createHall(layout, {
+      isOpen: () => magic.door.isOpen,
+      worldReady: () => {
+        const id = WORLD_DIAL[magicDoorState.dial].id;
+        return !ctx.has(id) || ctx.isReady(id);
+      },
+      sit: ctx.sit,
+      isSitting: ctx.isSitting,
+    });
+    this.fireLevel = hall.fireLevel;
+    this.mountRoom(hall, physics);
     await ctx.yieldFrame();
     this.mountRoom(createStudy(layout), physics);
     await ctx.yieldFrame();
@@ -285,6 +289,20 @@ export class InteriorScene implements GameScene {
       position: new THREE.Vector3(fd.position[0], fd.position[1], fd.position[2] - 1.5),
       yaw: fd.yaw,
     };
+  }
+
+  createAmbience(kit: SoundKit): Ambience {
+    return createInteriorAmbience(kit, {
+      fireLevel: () => this.fireLevel(),
+      fireplace: FIREPLACE_POS,
+      clock: CLOCK_POS,
+      upstairsY: INTERIOR.upperFloorY,
+      terraceY: INTERIOR.terraceY,
+    });
+  }
+
+  surfaceAt(): Surface {
+    return 'wood';
   }
 
   stillPose(): StillPose {

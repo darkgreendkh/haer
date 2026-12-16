@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { cue } from '../../audio/cue';
 import { SEASIDE } from '../../config';
 import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
@@ -376,6 +377,7 @@ export function createSeasideProps(
         slot.mesh.position.addScaledVector(slot.vel, dt);
         if (slot.mesh.position.y <= layout.seaLevel) {
           slot.flying = false;
+          cue('plop');
           slot.mesh.visible = false;
           slot.ripple.position.set(slot.mesh.position.x, layout.seaLevel + 0.05, slot.mesh.position.z);
           slot.ripple.scale.setScalar(0.5);
