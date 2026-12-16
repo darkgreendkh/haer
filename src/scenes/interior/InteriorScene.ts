@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Ambience } from '../../audio/AmbienceDirector';
 import type { SoundKit } from '../../audio/kit';
+import type { Surface } from '../../audio/sfxLibrary';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { INTERIOR, RENDER } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
@@ -290,6 +291,10 @@ export class InteriorScene implements GameScene {
       upstairsY: INTERIOR.upperFloorY,
       terraceY: INTERIOR.terraceY,
     });
+  }
+
+  surfaceAt(): Surface {
+    return 'wood';
   }
 
   stillPose(): StillPose {

@@ -40,6 +40,11 @@ export class StarlakeScene extends WorldScene {
     const layout = createStarlakeLayout(STARLAKE.seed);
     this.places = layout.paths;
     this.ambience = (kit) => createStarlakeAmbience(kit);
+    const j = layout.jetty;
+    this.ground = (p) =>
+      Math.abs(p.x - j.from[0]) <= j.width / 2 + 0.1 && p.z <= Math.max(j.from[1], j.to[1]) && p.z >= Math.min(j.from[1], j.to[1]) && p.y >= j.deckY - 0.3
+        ? 'wood'
+        : 'earth';
     this.stillTarget = new THREE.Vector3(2, 3.5, -25);
     await ctx.yieldFrame();
 

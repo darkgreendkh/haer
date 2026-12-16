@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cue } from '../../audio/cue';
 import { STARLAKE } from '../../config';
 import { mulberry32 } from '../../core/random';
 import type { Interactable } from '../../interact/Interactable';
@@ -314,6 +315,7 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
         const h = s.hops[s.hop];
         s.t -= h.duration;
         fx.ripples.spawn(h.to.x, h.to.z, STONE_SPLASH * Math.pow(0.85, s.hop));
+        cue('skip');
         s.hop++;
       }
       if (s.hop < s.hops.length) {

@@ -26,6 +26,8 @@ export class PlayerController {
   }
 
   get position(): THREE.Vector3 { return this.foot; }
+  /** True while standing on something (from the last update). */
+  get onGround(): boolean { return this.grounded; }
   get yaw(): number { return this.yawRad; }
   get pitch(): number { return this.pitchRad; }
 

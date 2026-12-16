@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Ambience } from '../../audio/AmbienceDirector';
 import type { SoundKit } from '../../audio/kit';
+import type { Surface } from '../../audio/sfxLibrary';
 import { LIGHTING, PORTAL, RENDER } from '../../config';
 import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } from '../../core/GameScene';
 import type { Interactable } from '../../interact/Interactable';
@@ -49,6 +50,8 @@ export abstract class WorldScene implements GameScene {
   protected stillTarget = new THREE.Vector3();
   /** Set in build(): this world's background sound (see AmbienceDirector). */
   protected ambience?: (kit: SoundKit) => Ambience;
+  /** Set in build(): what is underfoot, for footsteps. */
+  protected ground?: (p: THREE.Vector3Like) => Surface;
 
   private _physics?: PhysicsWorld;
   private ctx?: SceneContext;
@@ -80,6 +83,10 @@ export abstract class WorldScene implements GameScene {
 
   createAmbience(kit: SoundKit): Ambience | null {
     return this.ambience?.(kit) ?? null;
+  }
+
+  surfaceAt(p: THREE.Vector3Like): Surface {
+    return this.ground?.(p) ?? 'earth';
   }
 
   /** Creates the physics world, awaits build(), then precompiles (the GameScene contract). */

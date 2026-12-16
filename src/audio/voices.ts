@@ -217,3 +217,150 @@ export function raindrop(kit: SoundKit, out: AudioNode, when: number, opts: { lo
   band.connect(g);
   noiseBurst(kit, band, when, dur + 0.005, [band, g]);
 }
+
+/** A knock on wood (or stone at a higher pitch): a short band of noise with a low body thump. */
+export function knock(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; gain: number; q?: number }): void {
+  const band = kit.filter('bandpass', opts.pitch * kit.range(0.92, 1.08), opts.q ?? 3);
+  const g = envelope(kit, out, when, opts.gain, 0.001, 0.045);
+  band.connect(g);
+  noiseBurst(kit, band, when, 0.05, [band, g]);
+  const body = envelope(kit, out, when, opts.gain * 0.6, 0.002, 0.09);
+  const o = osc(kit, 'sine', opts.pitch * 0.22, when);
+  o.frequency.exponentialRampToValueAtTime(opts.pitch * 0.15, when + 0.09);
+  o.connect(body);
+  play(o, when, 0.1, [body]);
+}
+
+/** A soft low thud (a pillow, a foot on earth, a box set down). */
+export function thump(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; gain: number }): void {
+  const g = envelope(kit, out, when, opts.gain, 0.004, 0.14);
+  const o = osc(kit, 'sine', opts.pitch, when);
+  o.frequency.exponentialRampToValueAtTime(opts.pitch * 0.55, when + 0.12);
+  o.connect(g);
+  play(o, when, 0.15, [g]);
+  const low = kit.filter('lowpass', opts.pitch * 4, 0.7);
+  const n = envelope(kit, out, when, opts.gain * 0.5, 0.004, 0.08);
+  low.connect(n);
+  noiseBurst(kit, low, when, 0.09, [low, n]);
+}
+
+/** Wood (or a metal hinge, at a higher pitch) creaking: a buzzy tone whose pitch wanders, through a resonant band. */
+export function creak(kit: SoundKit, out: AudioNode, when: number, opts: { pitch: number; dur: number; gain: number }): void {
+  const band = kit.filter('bandpass', opts.pitch * 6, 2.5);
+  band.connect(out);
+  const g = kit.ctx.createGain();
+  g.gain.value = 0;
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(opts.gain, when + 0.04);
+  const steps = 6;
+  for (let i = 1; i <= steps; i++) {
+    g.gain.linearRampToValueAtTime(opts.gain * kit.range(0.4, 1), when + (opts.dur * i) / (steps + 1));
+  }
+  g.gain.linearRampToValueAtTime(0, when + opts.dur);
+  g.connect(band);
+  const o = osc(kit, 'sawtooth', opts.pitch, when);
+  for (let i = 1; i <= steps; i++) {
+    o.frequency.linearRampToValueAtTime(opts.pitch * kit.range(0.85, 1.25), when + (opts.dur * i) / steps);
+  }
+  o.connect(g);
+  play(o, when, opts.dur, [g, band]);
+}
+
+/** Air or cloth moving: noise through a band that sweeps from one frequency to another. */
+export function swish(kit: SoundKit, out: AudioNode, when: number, opts: { from: number; to: number; dur: number; gain: number }): void {
+  const band = kit.filter('bandpass', opts.from, 1.2);
+  band.frequency.setValueAtTime(opts.from, when);
+  band.frequency.exponentialRampToValueAtTime(opts.to, when + opts.dur);
+  const g = kit.ctx.createGain();
+  g.gain.value = 0;
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(opts.gain, when + opts.dur * 0.4);
+  g.gain.linearRampToValueAtTime(0, when + opts.dur);
+  g.connect(out);
+  band.connect(g);
+  noiseBurst(kit, band, when, opts.dur, [band, g]);
+}
+
+/**
+ * Many tiny grains of noise over `dur` seconds: leaves rustling, paper, gravel or snow crunching underfoot, depending
+ * on the band and density.
+ */
+export function grains(
+  kit: SoundKit,
+  out: AudioNode,
+  when: number,
+  opts: { dur: number; count: number; low: number; high: number; gain: number; q?: number; grain?: number },
+): void {
+  for (let i = 0; i < opts.count; i++) {
+    const t = when + kit.rng() * opts.dur;
+    const len = (opts.grain ?? 0.012) * kit.range(0.5, 1.5);
+    const band = kit.filter('bandpass', kit.range(opts.low, opts.high), opts.q ?? 1.2);
+    const g = envelope(kit, out, t, opts.gain * kit.range(0.3, 1), 0.001, len);
+    band.connect(g);
+    noiseBurst(kit, band, t, len + 0.005, [band, g]);
+  }
+}
+
+/** Something dropping into water: a hollow plop and a short wash of spray. */
+export function splash(kit: SoundKit, out: AudioNode, when: number, opts: { gain: number; size: number }): void {
+  drip(kit, out, when, { pitch: kit.range(260, 420) / Math.max(0.5, opts.size), gain: opts.gain * 0.8 });
+  const low = kit.filter('lowpass', 2200, 0.7);
+  const g = envelope(kit, out, when + 0.01, opts.gain * 0.5, 0.008, 0.12 + 0.2 * opts.size);
+  low.connect(g);
+  noiseBurst(kit, low, when + 0.01, 0.15 + 0.2 * opts.size, [low, g]);
+  for (let i = 0; i < 2; i++) {
+    drip(kit, out, when + kit.range(0.08, 0.3), { pitch: kit.range(700, 1300), gain: opts.gain * 0.25 });
+  }
+}
+
+/** Something spinning down: a whirr whose flutter slows as it coasts to a stop. */
+export function whirr(kit: SoundKit, out: AudioNode, when: number, opts: { dur: number; gain: number; pitch?: number }): void {
+  const band = kit.filter('bandpass', opts.pitch ?? 1400, 2);
+  const g = kit.ctx.createGain();
+  g.gain.value = 0;
+  g.gain.setValueAtTime(0, when);
+  g.gain.linearRampToValueAtTime(opts.gain, when + 0.08);
+  g.gain.linearRampToValueAtTime(0, when + opts.dur);
+  g.connect(out);
+  const am = kit.gain(0.5);
+  am.connect(g);
+  band.connect(am);
+  const lfo = osc(kit, 'triangle', 14, when);
+  lfo.frequency.exponentialRampToValueAtTime(2.5, when + opts.dur);
+  const depth = kit.gain(0.5);
+  lfo.connect(depth);
+  depth.connect(am.gain);
+  play(lfo, when, opts.dur, [depth]);
+  noiseBurst(kit, band, when, opts.dur, [band, am, g]);
+}
+
+/** A run of small clicks (a dial's detents, a ratchet). */
+export function ratchet(kit: SoundKit, out: AudioNode, when: number, opts: { count: number; spacing: number; gain: number }): void {
+  for (let i = 0; i < opts.count; i++) {
+    tick(kit, out, when + i * opts.spacing * kit.range(0.85, 1.15), { pitch: kit.range(2800, 3400), gain: opts.gain });
+  }
+}
+
+/** Pentatonic notes high up (C6 D6 E6 G6 A6 C7), shared by chimes and sparkles. */
+const PENTA = [1046.5, 1174.7, 1318.5, 1568, 1760, 2093];
+
+/** Wind chimes: a few tubes touching one another, each ringing a pentatonic note. */
+export function chimes(kit: SoundKit, out: AudioNode, when: number, opts: { gain: number; count?: number }): void {
+  const n = opts.count ?? 3 + Math.floor(kit.rng() * 3);
+  for (let i = 0; i < n; i++) {
+    const pitch = PENTA[Math.floor(kit.rng() * PENTA.length)];
+    bell(kit, out, when + kit.rng() * 1.2, { pitch, gain: opts.gain * kit.range(0.5, 1), decay: 2.5 });
+  }
+}
+
+/** A faint sparkle: quick soft high pings, rising. */
+export function sparkle(kit: SoundKit, out: AudioNode, when: number, opts: { gain: number }): void {
+  for (let i = 0; i < 5; i++) {
+    const pitch = PENTA[Math.min(PENTA.length - 1, i + Math.floor(kit.rng() * 2))] * 2;
+    const t = when + i * kit.range(0.07, 0.12);
+    const g = envelope(kit, out, t, opts.gain * kit.range(0.5, 1), 0.004, 0.5);
+    const o = osc(kit, 'sine', pitch, t);
+    o.connect(g);
+    play(o, t, 0.52, [g]);
+  }
+}

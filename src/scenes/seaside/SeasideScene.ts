@@ -35,6 +35,7 @@ export class SeasideScene extends WorldScene {
     const layout = createSeasideLayout(SEASIDE.seed);
     this.places = layout.paths;
     this.ambience = (kit) => createSeasideAmbience(kit);
+    this.ground = () => 'stone';
     this.stillTarget = new THREE.Vector3(0, 2.2, -16);
     await ctx.yieldFrame();
 

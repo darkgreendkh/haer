@@ -18,7 +18,11 @@ export class InteractionSystem {
   private current: Interactable | null = null;
   private lastPrompt: string | null | undefined = undefined;
 
-  constructor(private readonly hud: { setPrompt(text: string | null): void }) {}
+  constructor(
+    private readonly hud: { setPrompt(text: string | null): void },
+    /** Called right after an item is used, with the prompt it showed (for its sound). */
+    private readonly onInteract?: (item: Interactable, prompt: string | null) => void,
+  ) {}
 
   /** Picks, highlights, prompts; calls interact() when `pressed`. Returns the picked item. */
   update(
@@ -80,6 +84,7 @@ export class InteractionSystem {
 
     if (bestItem && pressed) {
       bestItem.interact();
+      this.onInteract?.(bestItem, bestPrompt);
     }
     return bestItem;
   }

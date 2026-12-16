@@ -1,6 +1,9 @@
 import { Vector2, Vector3 } from 'three';
 import { AmbienceDirector } from './audio/AmbienceDirector';
 import { AudioEngine } from './audio/AudioEngine';
+import { setCueListener } from './audio/cue';
+import { Footsteps } from './audio/Footsteps';
+import { Sfx } from './audio/SfxPlayer';
 import { AUDIO } from './config';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
@@ -36,10 +39,16 @@ async function boot(hud: Hud): Promise<void> {
   const portals = new PortalSystem(engine.renderer);
   const initSize = engine.renderer.getSize(new Vector2());
   portals.setSize(initSize.x, initSize.y, engine.renderer.getPixelRatio());
-  const interaction = new InteractionSystem(hud);
   const debugHooks = new DebugHooks(window as unknown as Record<string, unknown>);
   const audio = new AudioEngine({ meter: params.debug });
   const ambience = new AmbienceDirector(audio);
+  const sfx = new Sfx(audio);
+  setCueListener((name) => sfx.play(name));
+  const interaction = new InteractionSystem(hud, (item, prompt) => sfx.interaction(item, prompt));
+  let surfaceScene: GameScene | null = null;
+  const footsteps = new Footsteps((weight) => {
+    if (surfaceScene) sfx.step(surfaceScene.surfaceAt?.(player.position) ?? 'earth', weight);
+  });
   // Browsers only allow sound after a user gesture: the first click or key press lets it rise.
   const unlockAudio = (): void => audio.unlock();
   window.addEventListener('pointerdown', unlockAudio, true);
@@ -85,6 +94,7 @@ async function boot(hud: Hud): Promise<void> {
     __interact: (prompt: string) => {
       const item = scene.interactables?.find((it) => it.prompt() === prompt);
       item?.interact();
+      if (item) sfx.interaction(item, prompt);
       return item !== undefined;
     },
     ...scene.debugHooks?.(player),
@@ -97,6 +107,7 @@ async function boot(hud: Hud): Promise<void> {
     onEnter: (scene, spawn) => {
       hud.setLoading(null); // before fader.in, so the scene fades in unobstructed
       ambience.enter(scene, AUDIO.sceneFadeIn);
+      footsteps.reset();
       interaction.clear();
       player.attach(scene.physics, spawn);
       portals.resetCrossing(player.position);
@@ -116,6 +127,7 @@ async function boot(hud: Hud): Promise<void> {
     onSwap: (scene, at, portalId) => {
       interaction.clear();
       ambience.crossfade(scene, AUDIO.portalCrossfade);
+      footsteps.reset();
       player.transfer(scene.physics, at, scene.getSpawn(portalId));
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
@@ -158,6 +170,10 @@ async function boot(hud: Hud): Promise<void> {
     frame.elapsed = elapsed;
     cur.update(frame);
     ambience.update(frame);
+    if (!params.still) {
+      surfaceScene = cur;
+      footsteps.update(dt, player.position, player.onGround);
+    }
     portals.updateRemote(cur, frame, resident);
     if (!params.still) {
       interaction.update(

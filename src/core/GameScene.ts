@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Ambience } from '../audio/AmbienceDirector';
 import type { SoundKit } from '../audio/kit';
+import type { Surface } from '../audio/sfxLibrary';
 import type { Interactable } from '../interact/Interactable';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
@@ -70,6 +71,8 @@ export interface GameScene {
   stillPose?(): StillPose;
   /** Background sound while this is the current scene (see AmbienceDirector); scenes without one are silent. */
   createAmbience?(kit: SoundKit): Ambience | null;
+  /** What is underfoot at `p`, for footsteps (default 'earth'). */
+  surfaceAt?(p: THREE.Vector3Like): Surface;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
 }

@@ -42,6 +42,7 @@ export class SnowpeakScene extends WorldScene {
     const layout = createSnowpeakLayout(SNOWPEAK.seed);
     this.places = layout.paths;
     this.ambience = (kit) => createSnowpeakAmbience(kit, { windStrength: () => this.wind.strength.value });
+    this.ground = () => 'snow';
     // Frame the ascending ridge, foreground prayer flags, flanking sea of clouds and distant mountain range together.
     this.stillTarget = new THREE.Vector3(layout.summit[0], layout.summit[1] - 4.5, layout.summit[2]);
     await ctx.yieldFrame();
