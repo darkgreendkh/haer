@@ -8,6 +8,13 @@ const SCATTER_SPEED = 1.5 * PLAYER.runSpeed;
 /** Fireflies settle this far outside scatterRadius; the player within scatterRadius + CALM_MARGIN keeps them away. */
 const SCATTER_CLEARANCE = 0.3;
 const CALM_MARGIN = 1;
+/** Stillness seconds before scattered fireflies trust the player and gently orbit nearby (L5). */
+const TRUST_STILL_SECONDS = 4.5;
+/** Fireflies whose home is within this distance gather gently around a still player. */
+const GATHER_HOME_RADIUS = 7.5;
+/** Gentle orbit radius around a still player (strictly > PLAYER.capsuleRadius + 0.3). */
+const ORBIT_MIN_RADIUS = 1.45;
+const ORBIT_MAX_RADIUS = 2.35;
 /** Exponential rate of the flight home once they have been calm for scatterTime, 1/s. */
 const RETURN_RATE = 1.6;
 /** Never closer to the ground (or the water) than this, metres. */
@@ -148,7 +155,28 @@ export function createFireflies(layout: StarlakeLayout, seed: number): {
   const mpos = motes.attr.array as Float32Array;
 
   const R = STARLAKE.scatterRadius;
+  let lastPx = NaN;
+  let lastPz = NaN;
+  let stillSeconds = 0;
+
   const place = (dt: number, t: number, player: THREE.Vector3 | null): void => {
+    // L5: track player stillness; if they linger quietly in the meadow, fireflies gently gather back around them.
+    if (player && dt > 0) {
+      const moved = Number.isNaN(lastPx) ? 1 : Math.hypot(player.x - lastPx, player.z - lastPz);
+      if (moved < 0.08 * Math.max(dt * 10, 1)) {
+        stillSeconds += dt;
+      } else {
+        stillSeconds = 0;
+      }
+      lastPx = player.x;
+      lastPz = player.z;
+    } else if (!player) {
+      stillSeconds = 0;
+      lastPx = NaN;
+      lastPz = NaN;
+    }
+    const trusting = stillSeconds >= TRUST_STILL_SECONDS;
+
     for (let i = 0; i < n; i++) {
       const h = i * 3;
       const p = i * 4;
@@ -158,24 +186,36 @@ export function createFireflies(layout: StarlakeLayout, seed: number): {
       const by = homes[h + 1] + WANDER_Y * Math.sin(freq[h + 2] * t + phase[p + 2]);
 
       if (player) {
-        const vx = bx + offset[o] - player.x;
-        const vz = bz + offset[o + 1] - player.z;
-        const dist = Math.hypot(vx, vz);
-        if (dist < R) {
-          const ux = dist > 1e-4 ? vx / dist : escape[o];
-          const uz = dist > 1e-4 ? vz / dist : escape[o + 1];
-          const step = Math.min(R + SCATTER_CLEARANCE - dist, SCATTER_SPEED * dt);
-          offset[o] += ux * step;
-          offset[o + 1] += uz * step;
-        }
-        if (dist < R + CALM_MARGIN) {
-          calm[i] = 0;
+        const homeDist = Math.hypot(homes[h] - player.x, homes[h + 2] - player.z);
+        if (trusting && homeDist < GATHER_HOME_RADIUS) {
+          // Gently orbit around the calm player at 1.45-2.35 m without ever intruding on their space.
+          const orbitR = ORBIT_MIN_RADIUS + ffSeeds[i] * (ORBIT_MAX_RADIUS - ORBIT_MIN_RADIUS);
+          const orbitAng = phase[p] + t * (0.28 + 0.18 * ffSeeds[i]);
+          const goalX = player.x + Math.cos(orbitAng) * orbitR;
+          const goalZ = player.z + Math.sin(orbitAng) * orbitR;
+          const k = 1 - Math.exp(-0.9 * dt);
+          offset[o] += (goalX - bx - offset[o]) * k;
+          offset[o + 1] += (goalZ - bz - offset[o + 1]) * k;
         } else {
-          calm[i] += dt;
-          if (calm[i] >= STARLAKE.scatterTime) {
-            const k = Math.exp(-RETURN_RATE * dt);
-            offset[o] *= k;
-            offset[o + 1] *= k;
+          const vx = bx + offset[o] - player.x;
+          const vz = bz + offset[o + 1] - player.z;
+          const dist = Math.hypot(vx, vz);
+          if (dist < R) {
+            const ux = dist > 1e-4 ? vx / dist : escape[o];
+            const uz = dist > 1e-4 ? vz / dist : escape[o + 1];
+            const step = Math.min(R + SCATTER_CLEARANCE - dist, SCATTER_SPEED * dt);
+            offset[o] += ux * step;
+            offset[o + 1] += uz * step;
+          }
+          if (dist < R + CALM_MARGIN) {
+            calm[i] = 0;
+          } else {
+            calm[i] += dt;
+            if (calm[i] >= STARLAKE.scatterTime) {
+              const k = Math.exp(-RETURN_RATE * dt);
+              offset[o] *= k;
+              offset[o + 1] *= k;
+            }
           }
         }
       }

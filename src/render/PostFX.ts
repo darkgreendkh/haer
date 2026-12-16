@@ -130,6 +130,8 @@ export class PostFX {
   /** Selects the active scene's watercolour colour script (snaps on first enter, blends smoothly on portal swap). */
   setColorScript(sceneId: string, immediate = false): void {
     this.targetScript = getColorScript(sceneId);
+    const [mode, strength, scale, wetness] = this.targetScript.groundDetail;
+    styleUniforms.uGroundDetail.value.set(mode, strength, scale, wetness);
     if (immediate) {
       this.curShadowTint.copy(this.targetScript.shadowTint);
       this.curHighlightTint.copy(this.targetScript.highlightTint);

@@ -5,6 +5,7 @@ import { Swing, Toggle } from '../../interact/behaviours';
 import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector, ownedMesh } from '../../render/meshUtil';
+import { createLightShafts } from '../../render/sunShafts';
 import type { RoomBuild } from '../RoomBuild';
 import type { Box, Layout } from './layout';
 import { WORLD_DIAL, magicDoorState } from './magicDoorState';
@@ -224,7 +225,132 @@ export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_
   stat.cyl(0.26, 0.22, 0.32, 0x3b3835, POT_X, 0.24, POT_Z, 12); // cast-iron pot body
   stat.cyl(0.29, 0.29, 0.06, DARK_STONE, POT_X, 0.05, POT_Z, 10); // trivet
 
+  // ============================================================================
+  // V7: LIVED-IN HALL DETAILS (all merged into the single static mesh, +0 draws)
+  // ============================================================================
+  // Framed landscape painting on north wall (x = -3.6, y = 2.35, z = -4.92)
+  stat.box(1.24, 0.86, 0.07, DARK_WOOD, -3.6, 2.35, -4.92);
+  stat.box(1.06, 0.68, 0.08, 0x7ba4c4, -3.6, 2.42, -4.90); // painted sky
+  stat.box(1.06, 0.28, 0.085, 0x628b4c, -3.6, 2.18, -4.89); // meadow band
+  // Rolled star-map & pinned parchment beside the painting (x = -1.65, y = 2.3, z = -4.92)
+  stat.box(0.88, 0.66, 0.04, 0xe8dbb8, -1.65, 2.32, -4.93);
+  stat.box(0.76, 0.54, 0.048, 0x394b72, -1.65, 2.32, -4.92);
+  stat.cyl(0.035, 0.035, 0.94, WOOD, -1.65, 2.66, -4.91, 8, 0, Math.PI / 2);
+  stat.cyl(0.035, 0.035, 0.94, WOOD, -1.65, 1.98, -4.91, 8, 0, Math.PI / 2);
+  // Warm watercolour portrait/botanical print on south wall east of door (x = 3.2, y = 2.2, z = 4.92)
+  stat.box(0.92, 0.72, 0.06, BRASS, 3.2, 2.25, 4.92);
+  stat.box(0.78, 0.58, 0.07, 0xf0e4c8, 3.2, 2.25, 4.90);
+  stat.sphere(0.14, 0xc9707c, 3.15, 2.30, 4.87, 7);
+  stat.sphere(0.11, HERB_GREEN, 3.30, 2.16, 4.87, 7);
+
+  // Overflowing open-front wooden bookcase tucked cleanly in the north-west corner (clear of west window)
+  const bcz = -4.15;
+  const bcw = 1.24;
+  stat.box(0.06, 2.15, bcw, DARK_WOOD, -6.92, 1.075, bcz); // backboard
+  stat.box(0.46, 2.15, 0.06, WOOD, -6.72, 1.075, bcz - bcw / 2); // north side panel
+  stat.box(0.46, 2.15, 0.06, WOOD, -6.72, 1.075, bcz + bcw / 2); // south side panel
+  stat.box(0.50, 0.07, bcw + 0.08, DARK_WOOD, -6.71, 2.15, bcz); // crown top
+  for (const sy of [0.12, 0.64, 1.16, 1.66]) {
+    stat.box(0.44, 0.05, bcw - 0.06, WOOD, -6.72, sy, bcz);
+    for (let b = 0; b < 5; b++) {
+      const bz = bcz - 0.44 + b * 0.21;
+      const bh = 0.25 + ((b * 7 + Math.round(sy * 10)) % 3) * 0.05;
+      stat.box(0.28, bh, 0.09, BOOK_COLORS[(b + Math.round(sy * 3)) % BOOK_COLORS.length], -6.68, sy + 0.03 + bh / 2, bz, 0, 0, b === 4 ? 0.14 : 0);
+    }
+  }
+  colliders.push({ center: [-6.7, 1.08, bcz], size: [0.54, 2.16, bcw + 0.08] });
+
+  // Potted leafy indoor plant & stacked books near south-west window corner
+  stat.cyl(0.22, 0.16, 0.34, 0xb56343, -3.9, 0.17, 4.35, 9);
+  stat.sphere(0.24, HERB_GREEN, -3.9, 0.52, 4.35, 8);
+  stat.sphere(0.18, 0x6f9454, -3.76, 0.64, 4.26, 7);
+  stat.sphere(0.16, 0x4f6e3d, -4.02, 0.60, 4.42, 7);
+  // Hanging dried flowers along ceiling beam above rug
+  for (let d = 0; d < 4; d++) {
+    const dx = -3.2 + d * 1.15;
+    stat.cyl(0.015, 0.015, 0.42, WICKER, dx, 4.22, 1.1, 6);
+    stat.cone(0.12, 0.32, d % 2 === 0 ? 0xa780b8 : 0xd4a45c, dx, 3.92, 1.1, 7);
+  }
+  // Cosy floor cushion & reading stack beside the hearth rug
+  stat.cyl(0.36, 0.38, 0.14, 0xb85c48, -2.55, 0.09, 2.55, 10);
+  stat.box(0.30, 0.07, 0.24, BOOK_COLORS[1], -2.05, 0.05, 2.72, 0.32);
+  stat.box(0.26, 0.06, 0.20, BOOK_COLORS[3], -2.03, 0.115, 2.70, -0.18);
+
   group.add(stat.build('hall-static', 0x473222));
+
+  // V2 + V7: warm sunlit window shafts slanting into the hall (1 draw call)
+  const hallShafts = createLightShafts(
+    'hall-window-shafts',
+    [
+      { origin: [5.4, 3.4, 4.4], direction: [-0.55, -0.68, -0.48], length: 5.2, widthTop: 1.4, widthBottom: 2.6, phase: 0.1 },
+      { origin: [-3.4, 3.4, 4.4], direction: [-0.28, -0.72, -0.62], length: 5.0, widthTop: 1.3, widthBottom: 2.4, phase: 0.5 },
+    ],
+    0xffe4b2,
+    0.11,
+  );
+  group.add(hallShafts.mesh);
+
+  // V7: gently drifting sunlit dust motes suspended in the hall air (1 Points draw call)
+  const MOTE_COUNT = 55;
+  const motePos = new Float32Array(MOTE_COUNT * 3);
+  const motePhase = new Float32Array(MOTE_COUNT * 3);
+  for (let i = 0; i < MOTE_COUNT; i++) {
+    const h1 = Math.sin(i * 12.9898) * 43758.5453;
+    const h2 = Math.sin(i * 78.233 + 1.7) * 43758.5453;
+    const h3 = Math.sin(i * 39.425 + 3.1) * 43758.5453;
+    const r1 = h1 - Math.floor(h1);
+    const r2 = h2 - Math.floor(h2);
+    const r3 = h3 - Math.floor(h3);
+    motePos[i * 3] = -5.4 + r1 * 10.8;
+    motePos[i * 3 + 1] = 0.6 + r2 * 3.1;
+    motePos[i * 3 + 2] = -3.6 + r3 * 7.4;
+    motePhase[i * 3] = r1 * 6.283;
+    motePhase[i * 3 + 1] = r2 * 6.283;
+    motePhase[i * 3 + 2] = 0.5 + r3 * 0.8;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  moteGeo.setAttribute('aPhase', new THREE.BufferAttribute(motePhase, 3));
+  const moteUniforms = { uTime: { value: 0 } };
+  const moteMat = new THREE.ShaderMaterial({
+    uniforms: moteUniforms,
+    vertexShader: /* glsl */ `
+      attribute vec3 aPhase;
+      uniform float uTime;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        p.x += sin( uTime * 0.22 * aPhase.z + aPhase.x ) * 0.25;
+        p.y += sin( uTime * 0.18 * aPhase.z + aPhase.y ) * 0.18;
+        p.z += cos( uTime * 0.20 * aPhase.z + aPhase.x + aPhase.y ) * 0.22;
+        vec4 mv = modelViewMatrix * vec4( p, 1.0 );
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp( 22.0 / max( -mv.z, 0.5 ), 1.5, 5.5 );
+        vAlpha = 0.28 + 0.24 * sin( uTime * 0.7 * aPhase.z + aPhase.x );
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vAlpha;
+      void main() {
+        float r = length( gl_PointCoord - 0.5 ) * 2.0;
+        if ( r > 1.0 ) discard;
+        float a = ( 1.0 - smoothstep( 0.2, 1.0, r ) ) * vAlpha;
+        gl_FragColor = vec4( 1.0, 0.92, 0.74, a );
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const dustMotes = new THREE.Points(moteGeo, moteMat);
+  dustMotes.name = 'hall-dust-motes';
+  dustMotes.frustumCulled = false;
+  group.add(dustMotes);
+
+  updaters.push((_dt, elapsed) => {
+    hallShafts.update(elapsed);
+    moteUniforms.uTime.value = elapsed;
+  });
 
   // Magic door lintel gem (changes colour to match WORLD_DIAL[magicDoorState.dial]; pulses while preparing)
   const gemBaseColor = new THREE.Color(WORLD_DIAL[magicDoorState.dial].color);

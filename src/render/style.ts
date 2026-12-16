@@ -30,6 +30,12 @@ export const styleUniforms = {
   uOutlineWidth: { value: 0 },
   /** Drifting cloud shadow across painted outdoor surfaces (V5): (strength, time, windX, windZ). */
   uCloudShadow: { value: new THREE.Vector4(0, 0, 1, 0.3) },
+  /**
+   * Procedural ground micro-detail on upward-facing painted surfaces (V3):
+   * x = mode (0 off, 1 meadow, 2 cobble/stone, 3 shore pebbles, 4 wet garden, 5 wind-carved snow),
+   * y = strength (0..1), z = pattern scale, w = wetness sheen.
+   */
+  uGroundDetail: { value: new THREE.Vector4(0, 0, 1, 0) },
 };
 
 const ramp = new THREE.DataTexture(new Uint8Array(RAMP_SIZE), RAMP_SIZE, 1, THREE.RedFormat, THREE.UnsignedByteType);
