@@ -64,14 +64,17 @@ function buildMountainRing(
   return mesh;
 }
 
-/** Static painted exterior vista seen through interior windows and from the roof terrace. */
-export function createBackdrop(): { group: THREE.Group; dispose(): void } {
+/** Painted exterior vista seen through interior windows and from the roof terrace; glides softly when riding (W6). */
+export function createBackdrop(): { group: THREE.Group; update(dt: number, riding: boolean): void; dispose(): void } {
   const group = new THREE.Group();
   group.name = 'interior-backdrop';
 
-  // Reuse the grassland watercolour sky dome (update is never called -> static view)
+  // Reuse the grassland watercolour sky dome
   const sky = createSky();
   group.add(sky.mesh);
+
+  const vista = new THREE.Group();
+  vista.name = 'interior-backdrop-vista';
 
   // Lush grassland ground disc about 20 m below the castle floor
   const groundGeo = new THREE.CircleGeometry(GROUND_RADIUS, 48);
@@ -81,19 +84,31 @@ export function createBackdrop(): { group: THREE.Group; dispose(): void } {
   ground.position.y = GROUND_Y;
   ground.castShadow = false;
   ground.receiveShadow = false;
-  group.add(ground);
+  vista.add(ground);
 
   // Three layered distant mountain silhouette rings fading into the warm horizon haze
-  group.add(buildMountainRing(140, 26, 14, 0.4, 0x6f9264));
-  group.add(buildMountainRing(240, 44, 22, 2.1, 0x7a9688));
-  group.add(buildMountainRing(360, 68, 30, 4.3, 0x9aa9b5));
+  vista.add(buildMountainRing(140, 26, 14, 0.4, 0x6f9264));
+  vista.add(buildMountainRing(240, 44, 22, 2.1, 0x7a9688));
+  vista.add(buildMountainRing(360, 68, 30, 4.3, 0x9aa9b5));
+  group.add(vista);
 
-  // A few static clouds (createClouds is not updated, so clouds stay still outside the windows)
+  // Clouds drift gently only while sitting & riding the castle (W6)
   const clouds = createClouds(WORLD.seed + 3, 4);
   group.add(clouds.group);
 
+  let rideSpeed = 0;
+
   return {
     group,
+    update(dt: number, riding: boolean) {
+      const target = riding ? 1 : 0;
+      rideSpeed += (target - rideSpeed) * (1 - Math.exp(-dt * 1.4));
+      if (rideSpeed > 0.002) {
+        // Gentle slow-train panorama drift across the hills and clouds
+        vista.rotation.y += dt * 0.022 * rideSpeed;
+        clouds.update(dt * 1.6 * rideSpeed);
+      }
+    },
     dispose() {
       disposeObject3D(group);
     },

@@ -247,8 +247,13 @@ export class Castle {
     this.placeLegs();
 
     // 5. Stairs: measured once on the frame the crouch reaches 1, then only the unfold changes.
+    // L3: when the castle settles down to greet you, let out a gentle "yawn" puff of steam rings!
     const crouch = this.out.crouch;
-    if (crouch >= 1 && this.prevCrouch < 1) this.measureStairs();
+    if (crouch >= 1 && this.prevCrouch < 1) {
+      this.measureStairs();
+      this.updateEmitters();
+      this.steam.burst?.(this.emitters, WIND, 3);
+    }
     this.prevCrouch = crouch;
     if (this.flight) this.model.setStairs(this.flight.steps, this.flight.rise, this.out.stairs);
 

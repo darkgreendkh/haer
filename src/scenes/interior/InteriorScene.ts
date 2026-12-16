@@ -13,6 +13,7 @@ import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
 import type { RoomBuild } from '../RoomBuild';
 import { HORIZON_COLOR } from '../grassland/sky';
+import { KeptLightsGroup } from '../world/keptLights';
 import { createBackdrop } from './backdrop';
 import { createBedroom } from './bedroom';
 import { createHall } from './hall';
@@ -72,6 +73,7 @@ export class InteriorScene implements GameScene {
   private _physics?: PhysicsWorld;
   private _layout?: Layout;
   private backdrop?: ReturnType<typeof createBackdrop>;
+  private keptLights?: KeptLightsGroup;
   private readonly _interactables: Interactable[] = [];
   private readonly _portals: Portal[] = [];
   private readonly updaters: Array<(frame: FrameContext) => void> = [];
@@ -126,9 +128,13 @@ export class InteriorScene implements GameScene {
     sun.shadow.camera.updateProjectionMatrix();
     this.scene.add(sun, sun.target);
 
-    // Static exterior vista (sky dome, grass disc, 3 mountain rings, static clouds)
+    // Painted exterior vista (glides slowly like a train when sitting on the terrace, W6)
     this.backdrop = createBackdrop();
     this.scene.add(this.backdrop.group);
+
+    // H3: small glowing lights left by the player in the hall
+    this.keptLights = new KeptLightsGroup('interior');
+    this.scene.add(this.keptLights.group);
 
     // Group static shell pieces by room and merge each group into one vertex-coloured mesh + outline
     const grouped = new Map<ShellGroup, ShellBox[]>();
@@ -302,7 +308,14 @@ export class InteriorScene implements GameScene {
     };
   }
 
+  placeKeptLight(pos: THREE.Vector3): void {
+    this.keptLights?.place(pos);
+  }
+
   update(frame: FrameContext): void {
+    const riding = frame.seatedId === 'castle-terrace';
+    this.backdrop?.update(frame.dt, riding);
+    this.keptLights?.update(frame.elapsed);
     for (let i = 0; i < this.updaters.length; i++) {
       this.updaters[i](frame);
     }
@@ -314,6 +327,8 @@ export class InteriorScene implements GameScene {
     this.updaters.length = 0;
     this._interactables.length = 0;
     this._portals.length = 0;
+    this.keptLights?.dispose();
+    this.keptLights = undefined;
     this.backdrop?.dispose();
     this.backdrop = undefined;
     disposeObject3D(this.scene);

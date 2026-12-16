@@ -25,7 +25,9 @@ import { type GrassField, createGrassField } from './grass';
 import { type MountainRange, createMountainRange } from './mountains';
 import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
+import { createSunshower } from './sunshower';
 import { buildTerrainMesh, createHeightFn, sampleHeightGrid } from './terrain';
+import { createButterflies, createSkyBirds } from '../world/creatures';
 
 export const heightAt = createHeightFn(WORLD.seed);
 
@@ -57,11 +59,15 @@ export class GrasslandScene implements GameScene {
   private clouds?: ReturnType<typeof createClouds>;
   private mountains?: MountainRange;
   private shafts?: ReturnType<typeof createLightShafts>;
+  private butterflies?: ReturnType<typeof createButterflies>;
+  private skyBirds?: ReturnType<typeof createSkyBirds>;
+  private sunshower?: ReturnType<typeof createSunshower>;
   private grass?: GrassField;
   private foregroundFlowers?: Flowers;
   private props?: Props;
   private _castle?: Castle;
   private dayPhase = INITIAL_DAY_PHASE;
+  private waitTargetPhase: number | null = null;
   private readonly timeSample = createTimeSample();
   private reducedMotion = false;
   /** Cached so the per-frame read in main.ts allocates nothing. */
@@ -178,6 +184,22 @@ export class GrasslandScene implements GameScene {
     );
     this.scene.add(this.foregroundFlowers.group);
 
+    // L2: meadow butterflies around foreground wildflowers + distant gliding sky birds (2 draw calls total)
+    this.butterflies = createButterflies(
+      [
+        { x: -5.2, z: -6.2 },
+        { x: 5.5, z: -8.5 },
+        { x: -8.8, z: -13.5 },
+        { x: 3.2, z: 21.0 },
+      ],
+      heightAt,
+      WORLD.seed,
+    );
+    this.skyBirds = createSkyBirds(WORLD.seed);
+    // L4: occasional warm sunshower & pastel watercolour rainbow
+    this.sunshower = createSunshower(WORLD.seed);
+    this.scene.add(this.butterflies.mesh, this.skyBirds.mesh, this.sunshower.group);
+
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
     await ctx.yieldFrame?.();
     const spawnPos = this.getSpawn(spawnId).position;
@@ -228,7 +250,21 @@ export class GrasslandScene implements GameScene {
 
   setTimeOfDay(t: number): void {
     this.dayPhase = ((t % 1) + 1) % 1;
+    this.waitTargetPhase = null;
     this.applyTimeOfDay(this.dayPhase);
+  }
+
+  /** H4: gently accelerates time toward the next luminous sunset (0.41) or dawn sunrise (0.89). */
+  waitForNextGlow(): void {
+    const sunset = 0.41;
+    const sunrise = 0.89;
+    const distToSunset = (sunset - this.dayPhase + 1) % 1;
+    const distToSunrise = (sunrise - this.dayPhase + 1) % 1;
+    this.waitTargetPhase = distToSunset < distToSunrise ? sunset : sunrise;
+  }
+
+  setWeather(mode: 'auto' | 'clear' | 'sunshower' | 'rainbow'): void {
+    this.sunshower?.setMode(mode);
   }
 
   /** The walking castle (created in load()); undefined before that. */
@@ -263,20 +299,37 @@ export class GrasslandScene implements GameScene {
         return exit ?? null;
       },
       __setTimeOfDay: (t: number) => {
-        this.dayPhase = ((t % 1) + 1) % 1;
-        this.applyTimeOfDay(this.dayPhase);
+        this.setTimeOfDay(t);
         return this.dayPhase;
+      },
+      __setWeather: (mode: 'auto' | 'clear' | 'sunshower' | 'rainbow') => {
+        this.setWeather(mode);
+        return mode;
       },
     };
   }
 
   update(frame: FrameContext): void {
-    this.dayPhase = (this.dayPhase + frame.dt / DAY_CYCLE_SECONDS) % 1;
+    if (this.waitTargetPhase !== null) {
+      const rem = (this.waitTargetPhase - this.dayPhase + 1) % 1;
+      const step = frame.dt * 0.022; // gentle ~12-18 s glide toward sunrise/sunset
+      if (rem <= step || rem > 0.99) {
+        this.dayPhase = this.waitTargetPhase;
+        this.waitTargetPhase = null;
+      } else {
+        this.dayPhase = (this.dayPhase + step) % 1;
+      }
+    } else {
+      this.dayPhase = (this.dayPhase + frame.dt / DAY_CYCLE_SECONDS) % 1;
+    }
     this.applyTimeOfDay(this.dayPhase);
     this.sky?.update(frame.elapsed);
     const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
     this.clouds?.update(frame.dt, cloudWind);
     this.shafts?.update(frame.elapsed);
+    this.butterflies?.update(frame.elapsed);
+    this.skyBirds?.update(frame.elapsed);
+    this.sunshower?.update(frame.elapsed, frame.camera.position, this.reducedMotion);
     this.grass?.update(frame.elapsed, frame.player);
     this.foregroundFlowers?.update(frame.elapsed);
     this.props?.update(frame.elapsed);
@@ -292,6 +345,9 @@ export class GrasslandScene implements GameScene {
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
     this.foregroundFlowers?.dispose();
+    this.butterflies?.dispose();
+    this.skyBirds?.dispose();
+    this.sunshower?.dispose();
     this.mountains?.dispose();
     this.shafts?.dispose();
     this.props?.dispose();

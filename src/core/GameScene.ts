@@ -25,6 +25,8 @@ export interface FrameContext {
   breath?: BreathState;
   /** Global rolling wind signal unifying foliage, clouds, flags and chimes (L1). */
   wind?: WindFrame;
+  /** Current seat id when the player is sitting quietly, else null (W4, W6). */
+  seatedId?: string | null;
 }
 
 export interface SceneContext {
@@ -79,6 +81,13 @@ export interface GameScene {
   stillPose?(): StillPose;
   /** Console hooks for ?debug=1; installed on enter, removed when the scene is left. */
   debugHooks?(player: PlayerController): Record<string, unknown>;
+  /** Optional Phase 2/3 comfort & ritual hooks (keeps portal worlds lazily code-split). */
+  setReducedMotion?(reduced: boolean): void;
+  setTimeOfDay?(t: number): void;
+  setWeather?(mode: 'auto' | 'clear' | 'sunshower' | 'rainbow'): void;
+  spawnRelease?(): void;
+  placeKeptLight?(pos: THREE.Vector3): void | boolean;
+  waitForNextGlow?(): void;
 }
 
 export type SceneFactory = () => GameScene | Promise<GameScene>;

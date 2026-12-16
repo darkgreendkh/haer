@@ -534,7 +534,7 @@ export function createSeasideProps(
 
   interactables.push({
     object: gullMesh,
-    prompt: () => (gullsFlying ? null : '惊动海鸥'),
+    prompt: () => (gullsFlying ? null : '喂海鸥'),
     interact: () => {
       if (gullsFlying) return;
       gullsFlying = true;

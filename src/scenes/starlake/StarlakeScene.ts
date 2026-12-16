@@ -4,6 +4,9 @@ import type { SceneContext } from '../../core/GameScene';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createSky } from '../grassland/sky';
 import { WORLD_DIAL } from '../interior/magicDoorState';
+import { createLakeFishLeap } from '../world/creatures';
+import { KeptLightsGroup } from '../world/keptLights';
+import { ReleaseRitualSystem } from '../world/releaseRitual';
 import { RippleRings } from '../world/ripples';
 import { WorldScene } from '../world/WorldScene';
 import { addHeightfield } from '../world/terrain';
@@ -33,12 +36,41 @@ const GEM_COLOR = WORLD_DIAL.find((w) => w.id === 'starlake')!.color;
 /** 星空下的湖: a still lake under the stars, a boathouse with the return door, a jetty, a firefly meadow. */
 export class StarlakeScene extends WorldScene {
   readonly id = 'starlake';
+  private rituals: ReleaseRitualSystem | null = null;
+  private keptLights: KeptLightsGroup | null = null;
+  private moonRiseTarget = 0;
+  private moonRiseOffset = 0;
+  private lanternOrigin = new THREE.Vector3(-2.0, 0.02, -3.5);
+
+  /** H2: Release a warm glowing paper lantern onto the starlit lake. */
+  spawnPaperLantern(): void {
+    this.rituals?.spawn('lantern', this.lanternOrigin, new THREE.Vector3(0.05, 0, -1));
+  }
+
+  spawnRelease(): void {
+    this.spawnPaperLantern();
+  }
+
+  /** H3: Leave a small persistent warm light on the shore or jetty. */
+  placeKeptLight(pos: THREE.Vector3): boolean {
+    return this.keptLights ? this.keptLights.place(pos) : false;
+  }
+
+  /** H4: Gently draw the moon higher above the lake for a luminous moonrise moment. */
+  waitForMoonrise(): void {
+    this.moonRiseTarget = this.moonRiseTarget < 0.14 ? 0.18 : 0.02;
+  }
+
+  waitForNextGlow(): void {
+    this.waitForMoonrise();
+  }
 
   protected async build(ctx: SceneContext, physics: PhysicsWorld): Promise<void> {
     // Stage 1: layout
     const layout = createStarlakeLayout(STARLAKE.seed);
     this.places = layout.paths;
     this.stillTarget = new THREE.Vector3(2, 3.5, -25);
+    this.lanternOrigin.set(-2.0, layout.waterY + 0.02, layout.boathouse.z0 - 3.5);
     await ctx.yieldFrame();
 
     // Stage 2: night sky, fog, moonlight
@@ -72,8 +104,9 @@ export class StarlakeScene extends WorldScene {
     let prevPz = NaN;
     const moonDir = MOON_DIR.clone();
     this.onUpdate((frame) => {
-      // V1: gentle moonrise drift across the night sky over ~12 min.
-      const rise = 0.08 * Math.sin(frame.elapsed * 0.0022);
+      // V1 + H4: gentle moonrise drift across the night sky, plus player-triggered calm moonrise.
+      this.moonRiseOffset += (this.moonRiseTarget - this.moonRiseOffset) * Math.min(1, frame.dt * 0.45);
+      const rise = 0.08 * Math.sin(frame.elapsed * 0.0022) + this.moonRiseOffset;
       moonDir.set(MOON_DIR.x - rise * 0.4, MOON_DIR.y + rise, MOON_DIR.z).normalize();
       (sky.uniforms.uSunDir.value as THREE.Vector3).copy(moonDir);
 
@@ -118,12 +151,27 @@ export class StarlakeScene extends WorldScene {
     this.scene.add(buildReeds(layout, STARLAKE.seed));
     await ctx.yieldFrame();
 
-    // Stage 9: fireflies and motes
+    // Stage 9: fireflies, motes, occasional leaping lake fish (L2), paper lanterns (H2) and kept lights (H3)
     const flies = createFireflies(layout, STARLAKE.seed);
-    this.scene.add(flies.fireflies, flies.motes);
+    const fish = createLakeFishLeap(layout.waterY, ripples, STARLAKE.seed);
+    this.rituals = new ReleaseRitualSystem();
+    this.keptLights = new KeptLightsGroup('starlake');
+    this.scene.add(flies.fireflies, flies.motes, fish.mesh, this.rituals.group, this.keptLights.group);
     // Remote frames keep them wandering but scatter nothing: that player is not in this world.
-    this.onUpdate((frame) => flies.update(frame.dt, frame.elapsed, frame.remote ? null : frame.player));
-    this.onDispose(() => flies.dispose());
+    this.onUpdate((frame) => {
+      flies.update(frame.dt, frame.elapsed, frame.remote ? null : frame.player);
+      fish.update(frame.dt, frame.elapsed);
+      this.rituals?.update(frame.dt, frame.elapsed);
+      this.keptLights?.update(frame.elapsed);
+    });
+    this.onDispose(() => {
+      flies.dispose();
+      fish.dispose();
+      this.rituals?.dispose();
+      this.rituals = null;
+      this.keptLights?.dispose();
+      this.keptLights = null;
+    });
     await ctx.yieldFrame();
 
     // Stage 10: interactables (lanterns, boat, skipping stones, telescope, wind chime, shore bench)

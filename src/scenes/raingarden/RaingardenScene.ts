@@ -4,6 +4,7 @@ import type { SceneContext } from '../../core/GameScene';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createSky } from '../grassland/sky';
 import { WORLD_DIAL } from '../interior/magicDoorState';
+import { createShelteredBird } from '../world/creatures';
 import { RippleRings } from '../world/ripples';
 import { WorldScene } from '../world/WorldScene';
 import { addHeightfield } from '../world/terrain';
@@ -106,10 +107,11 @@ export class RaingardenScene extends WorldScene {
     this.addBuild(greenhouse);
     await ctx.yieldFrame();
 
-    // Stage 12: planting benches, pots and tropical plants inside it
+    // Stage 12: planting benches, pots, tropical plants, and the player's own growing flower pot (M5)
     const furnishings = buildGreenhousePlants(layout);
     this.scene.add(furnishings.group);
     this.addColliders(furnishings.colliders);
+    for (const it of furnishings.interactables) this.addInteractable(it);
     await ctx.yieldFrame();
 
     // Stage 13: pond and puddles, footstep splashes, and calm breathing pond ripples when seated (H1)
@@ -141,10 +143,16 @@ export class RaingardenScene extends WorldScene {
     this.addBuild(createRaingardenProps(layout, ripples, { sit: ctx.sit, isSitting: ctx.isSitting }));
     await ctx.yieldFrame();
 
-    // Stage 15: clutter that does nothing (bench, boots, umbrella, watering can, wheelbarrow, pots)
+    // Stage 15: clutter that does nothing (bench, boots, umbrella, watering can, wheelbarrow, pots) + sheltered songbird (L2)
     const clutter = buildRaingardenClutter(layout);
     this.scene.add(clutter.mesh);
     this.addColliders(clutter.colliders);
+    const zFront = layout.shed.center[2] + layout.shed.size[2] / 2;
+    const birdX = layout.returnDoor.position[0] + 2.35;
+    const shelteredBird = createShelteredBird(new THREE.Vector3(birdX, layout.heightAt(birdX, zFront + 0.25), zFront + 0.25), -0.45);
+    this.scene.add(shelteredBird.group);
+    this.onUpdate((frame) => shelteredBird.update(frame.elapsed));
+    this.onDispose(() => shelteredBird.dispose());
     await ctx.yieldFrame();
 
     // Stage 16: rain, kept out of the greenhouse (stepped boxes following its gable)

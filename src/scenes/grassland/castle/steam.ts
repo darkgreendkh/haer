@@ -32,6 +32,8 @@ export function puffState(age: number, lifetime: number): { scale: number; opaci
 export interface Steam {
   object: THREE.Object3D;
   update(dt: number, emitters: THREE.Vector3[], wind: THREE.Vector3): void;
+  /** L3: emits an extra cheerful burst of puffs (e.g. a playful "yawn" when the castle finishes docking). */
+  burst?(emitters: THREE.Vector3[], wind: THREE.Vector3, count?: number): void;
   dispose(): void;
 }
 
@@ -186,9 +188,19 @@ export function createSteam(maxPuffs: number, seed: number): Steam {
     aPuff.needsUpdate = true;
   }
 
+  function burst(emitters: THREE.Vector3[], wind: THREE.Vector3, count = 4): void {
+    for (let k = 0; k < emitters.length; k++) {
+      const p = emitters[k];
+      for (let n = 0; n < count; n++) {
+        spawn(p.x, p.y, p.z, n * 0.14, wind.x, wind.z);
+      }
+    }
+  }
+
   return {
     object: mesh,
     update,
+    burst,
     dispose() {
       disposeObject3D(mesh);
     },

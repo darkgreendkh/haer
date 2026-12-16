@@ -5,6 +5,8 @@ import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createClouds } from '../grassland/clouds';
 import { createSky } from '../grassland/sky';
 import { WORLD_DIAL } from '../interior/magicDoorState';
+import { createSoaringEagle } from '../world/creatures';
+import { ReleaseRitualSystem } from '../world/releaseRitual';
 import { WorldScene } from '../world/WorldScene';
 import { addHeightfield } from '../world/terrain';
 import { createCloudSea } from './cloudsea';
@@ -20,7 +22,7 @@ import {
   buildSnowpeakTerrain,
   buildSummitFrame,
 } from './summit';
-import { type Wind, createDrift, createPrayerFlags, createWind } from './wind';
+import { WIND_DIR, type Wind, createDrift, createPrayerFlags, createWind } from './wind';
 
 const HORIZON = new THREE.Color(0xdfe9f2);
 const ZENITH = new THREE.Color(0x3f78c0);
@@ -35,6 +37,17 @@ const GEM_COLOR = WORLD_DIAL.find((w) => w.id === 'snowpeak')!.color;
 export class SnowpeakScene extends WorldScene {
   readonly id = 'snowpeak';
   readonly wind: Wind = createWind();
+  private rituals: ReleaseRitualSystem | null = null;
+  private paperOrigin = new THREE.Vector3(-2.6, 1.3, -10);
+
+  /** H2: Release a folded slip of paper onto the alpine breeze above the cloud sea. */
+  spawnWindPaper(): void {
+    this.rituals?.spawn('paper', this.paperOrigin, WIND_DIR);
+  }
+
+  spawnRelease(): void {
+    this.spawnWindPaper();
+  }
 
   protected async build(ctx: SceneContext, physics: PhysicsWorld): Promise<void> {
     // Stage 1: layout
@@ -42,6 +55,7 @@ export class SnowpeakScene extends WorldScene {
     this.places = layout.paths;
     // Frame the ascending ridge, foreground prayer flags, flanking sea of clouds and distant mountain range together.
     this.stillTarget = new THREE.Vector3(layout.summit[0], layout.summit[1] - 4.5, layout.summit[2]);
+    this.paperOrigin.set(-2.6, layout.hut.deck.max.y + 1.25, layout.hut.deck.min.z - 0.6);
     await ctx.yieldFrame();
 
     // Stage 2: plateau sky, distant pale-blue fog, warm sun and cool alpine hemisphere fill
@@ -100,14 +114,24 @@ export class SnowpeakScene extends WorldScene {
     });
     await ctx.yieldFrame();
 
-    // Stage 9: sea of clouds
+    // Stage 9: sea of clouds (+ L4 gentle vertical cloud-sea tide, L2 soaring alpine eagle, H2 wind paper)
     const cloudSea = createCloudSea(layout, HORIZON);
-    this.scene.add(cloudSea.mesh);
+    const eagle = createSoaringEagle(new THREE.Vector3(0, layout.summit[1] + 22, -20), 42);
+    this.rituals = new ReleaseRitualSystem();
+    this.scene.add(cloudSea.mesh, eagle.mesh, this.rituals.group);
     this.onUpdate((frame) => {
       const b = frame.breath && frame.breath.active > 0 ? frame.breath.active * (frame.breath.value - 0.5) * 2 : 0;
       cloudSea.update(frame.elapsed, b);
+      cloudSea.mesh.position.y = layout.cloudSeaY + Math.sin(frame.elapsed * 0.026) * 3.2;
+      eagle.update(frame.elapsed);
+      this.rituals?.update(frame.dt, frame.elapsed);
     });
-    this.onDispose(() => cloudSea.dispose());
+    this.onDispose(() => {
+      cloudSea.dispose();
+      eagle.dispose();
+      this.rituals?.dispose();
+      this.rituals = null;
+    });
     await ctx.yieldFrame();
 
     // Stage 10: prayer flags

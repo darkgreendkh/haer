@@ -6,6 +6,8 @@ import { createClouds } from '../grassland/clouds';
 import { HORIZON_COLOR, createSky } from '../grassland/sky';
 import { WORLD_DIAL } from '../interior/magicDoorState';
 import { WorldScene } from '../world/WorldScene';
+import { createSunbathingCat } from '../world/creatures';
+import { ReleaseRitualSystem } from '../world/releaseRitual';
 import { addHeightfield } from '../world/terrain';
 import { createSeasideLayout } from './layout';
 import { buildSeasideClutter, createSeasideProps } from './props';
@@ -28,10 +30,22 @@ const GEM_COLOR = WORLD_DIAL.find((w) => w.id === 'seaside')!.color;
 
 export class SeasideScene extends WorldScene {
   readonly id = 'seaside';
+  private releases?: ReleaseRitualSystem;
+  private seaLevelY = 0;
+
+  /** H2: Releases a folded paper boat gliding out past the pier into the sea. */
+  spawnPaperBoat(): void {
+    this.releases?.spawn('boat', new THREE.Vector3(-4.2, this.seaLevelY + 0.04, -14.5), new THREE.Vector3(-0.12, 0, -1));
+  }
+
+  spawnRelease(): void {
+    this.spawnPaperBoat();
+  }
 
   protected async build(ctx: SceneContext, physics: PhysicsWorld): Promise<void> {
     // Stage 1: Layout
     const layout = createSeasideLayout(SEASIDE.seed);
+    this.seaLevelY = layout.seaLevel;
     this.places = layout.paths;
     this.stillTarget = new THREE.Vector3(0, 2.2, -16);
     await ctx.yieldFrame();
@@ -124,8 +138,21 @@ export class SeasideScene extends WorldScene {
     this.scene.add(buildSeasideClutter(layout));
     await ctx.yieldFrame();
 
-    // Stage 12: Interactive props, sea-facing bench seat and seagulls
+    // Stage 12: Interactive props, sea-facing bench seat and seagulls + L2 sunbathing cat + H2 paper boat release
     this.addBuild(createSeasideProps(layout, false, { sit: ctx.sit, isSitting: ctx.isSitting }));
+    const cat = createSunbathingCat(new THREE.Vector3(-10.4, 1.6, 1.8), 0.55);
+    this.scene.add(cat.group);
+    this.onUpdate((frame) => cat.update(frame.elapsed));
+    this.onDispose(() => cat.dispose());
+
+    const releases = new ReleaseRitualSystem();
+    this.releases = releases;
+    this.scene.add(releases.group);
+    this.onUpdate((frame) => releases.update(frame.dt, frame.elapsed));
+    this.onDispose(() => {
+      releases.dispose();
+      this.releases = undefined;
+    });
     await ctx.yieldFrame();
   }
 }

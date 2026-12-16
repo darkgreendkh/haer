@@ -99,8 +99,8 @@ test('the garden has between 5 and 10 interactables (the return door not counted
   const own = scene.interactables.filter((it) => it.prompt() !== '城堡那边正在准备…');
   expect(own.length).toBeGreaterThanOrEqual(5);
   expect(own.length).toBeLessThanOrEqual(10);
-  expect(own.length).toBe(9);
-  for (const prompt of ['推开温室门', '坐一会儿', ...PROMPTS]) {
+  expect(own.length).toBe(10);
+  for (const prompt of ['推开温室门', '坐一会儿', '种下一颗花种', ...PROMPTS]) {
     expect(own.some((it) => it.prompt() === prompt), prompt).toBe(true);
   }
   expect(own.filter((it) => it.prompt() === '摇一摇花枝')).toHaveLength(2);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { INTERIOR } from '../../config';
+import { loadWorldMemory, patchWorldMemory } from '../../core/settings';
 import type { Interactable } from '../../interact/Interactable';
 import { Toggle } from '../../interact/behaviours';
 import { DoorShut, inDoorClearance } from '../../interact/doorShut';
@@ -294,10 +295,27 @@ export function createGreenhouse(layout: RaingardenLayout, physics: PhysicsWorld
 }
 
 /**
- * Inside the greenhouse: planting benches round the walls with rows of pots and seedlings, tropical plants in big
- * pots either side of the aisle, ferns; the benches and big pots have colliders. The door's aisle stays clear.
+ * M5: Growth stage (0 unplanted, 1 sprout [day 0], 2 leafy stem [day 1-2], 3 bud [day 3-4], 4 full bloom [day 5+]).
+ * Never wilts or dies, even if the player returns weeks later.
  */
-export function buildGreenhousePlants(layout: RaingardenLayout): { group: THREE.Group; colliders: Box[] } {
+export function flowerGrowthStage(plantedAt: number | null, now = Date.now()): number {
+  if (plantedAt === null) return 0;
+  const days = Math.max(0, (now - plantedAt) / 86_400_000);
+  if (days >= 5) return 4;
+  if (days >= 3) return 3;
+  if (days >= 1) return 2;
+  return 1;
+}
+
+/**
+ * Inside the greenhouse: planting benches round the walls with rows of pots and seedlings, tropical plants in big
+ * pots either side of the aisle, ferns; plus the player's own growing flower pot on the north bench (M5).
+ */
+export function buildGreenhousePlants(layout: RaingardenLayout): {
+  group: THREE.Group;
+  colliders: Box[];
+  interactables: Interactable[];
+} {
   const { interior, door } = layout.greenhouse;
   const [dx, fy, dz] = door.position;
   const cz = (dz + interior.max.z + 0.1) / 2;
@@ -335,10 +353,13 @@ export function buildGreenhousePlants(layout: RaingardenLayout): { group: THREE.
     const along = w >= d;
     const len = along ? w : d;
     const count = Math.floor(len / 0.45);
+    const centerX = (interior.min.x + interior.max.x) / 2;
+    const isNorthBench = along && bz1 >= iz1 - 0.05;
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) / count;
       const px = along ? bx0 + w * t : bxc + (rng() - 0.5) * 0.2;
       const pz = along ? bzc + (rng() - 0.5) * 0.2 : bz0 + d * t;
+      if (isNorthBench && Math.abs(px - centerX) < 0.45) continue;
       const r = 0.1 + rng() * 0.05;
       pots.cyl(r, r * 0.75, r * 1.5, COLORS.pot, px, benchY + 0.03 + r * 0.75, pz, 7);
       const top = benchY + 0.03 + r * 1.5;
@@ -410,6 +431,91 @@ export function buildGreenhousePlants(layout: RaingardenLayout): { group: THREE.
   const group = new THREE.Group();
   group.name = 'raingarden-greenhouse-furnishings';
   group.add(plants.build('raingarden-greenhouse-plants', 0x2a2620), pots.build('raingarden-greenhouse-pots', undefined, false));
-  return { group, colliders };
 
+  // M5: Player's own flower pot on the centre of the north bench — grows gently over real days, never wilts.
+  const potGroup = new THREE.Group();
+  potGroup.name = 'greenhouse-player-flower';
+  const fx = (interior.min.x + interior.max.x) / 2;
+  const fz = iz1 - 0.62;
+  potGroup.position.set(fx, benchY + 0.03, fz);
+
+  const planter = new PieceCollector()
+    .cyl(0.18, 0.13, 0.24, 0xc77752, 0, 0.12, 0, 10)
+    .cyl(0.195, 0.195, 0.04, 0xc77752, 0, 0.23, 0, 10)
+    .cyl(0.155, 0.155, 0.03, COLORS.soil, 0, 0.235, 0, 10)
+    .build('greenhouse-player-pot', 0x5c3422);
+  potGroup.add(planter);
+
+  const stageMeshes: THREE.Object3D[] = [];
+  // Stage 1: tender green sprout
+  stageMeshes.push(
+    new PieceCollector()
+      .cyl(0.012, 0.016, 0.12, COLORS.seedling, 0, 0.30, 0, 6)
+      .sphere(0.04, COLORS.leafLight, -0.03, 0.35, 0, 6)
+      .sphere(0.04, COLORS.leafLight, 0.03, 0.36, 0, 6)
+      .build('greenhouse-flower-stage-1', undefined, false),
+  );
+  // Stage 2: leafy stem
+  stageMeshes.push(
+    new PieceCollector()
+      .cyl(0.015, 0.02, 0.28, COLORS.leaf, 0, 0.38, 0, 6)
+      .sphere(0.065, COLORS.leafLight, -0.06, 0.40, 0.02, 7)
+      .sphere(0.065, COLORS.leafLight, 0.06, 0.45, -0.02, 7)
+      .sphere(0.055, COLORS.leaf, 0, 0.52, 0.03, 7)
+      .build('greenhouse-flower-stage-2', undefined, false),
+  );
+  // Stage 3: rising bud
+  stageMeshes.push(
+    new PieceCollector()
+      .cyl(0.016, 0.022, 0.38, COLORS.leaf, 0, 0.43, 0, 6)
+      .sphere(0.07, COLORS.leafLight, -0.07, 0.44, 0, 7)
+      .sphere(0.07, COLORS.leafLight, 0.07, 0.48, 0, 7)
+      .cone(0.055, 0.11, 0xe88ba0, 0, 0.65, 0, 7)
+      .build('greenhouse-flower-stage-3', undefined, false),
+  );
+  // Stage 4: full luminous watercolour bloom
+  stageMeshes.push(
+    new PieceCollector()
+      .cyl(0.018, 0.024, 0.44, COLORS.leaf, 0, 0.46, 0, 6)
+      .sphere(0.075, COLORS.leafLight, -0.08, 0.46, 0.02, 7)
+      .sphere(0.075, COLORS.leafLight, 0.08, 0.50, -0.02, 7)
+      .sphere(0.095, 0xf29cb0, 0.06, 0.70, 0, 8)
+      .sphere(0.095, 0xf29cb0, -0.06, 0.70, 0, 8)
+      .sphere(0.095, 0xf5b0c0, 0, 0.70, 0.06, 8)
+      .sphere(0.095, 0xf5b0c0, 0, 0.70, -0.06, 8)
+      .sphere(0.06, 0xf7da72, 0, 0.72, 0, 8)
+      .build('greenhouse-flower-stage-4', undefined, false),
+  );
+  for (const m of stageMeshes) potGroup.add(m);
+  group.add(potGroup);
+
+  let plantedAt = loadWorldMemory().greenhouseFlowerPlantedAt;
+  const syncStage = () => {
+    const stage = flowerGrowthStage(plantedAt);
+    stageMeshes.forEach((m, idx) => {
+      m.visible = stage === idx + 1;
+    });
+  };
+  syncStage();
+
+  const flowerInteractable: Interactable = {
+    object: potGroup,
+    prompt: () => {
+      const s = flowerGrowthStage(plantedAt);
+      if (s === 0) return '种下一颗花种';
+      if (s < 4) return '看看小花';
+      return '闻一闻花香';
+    },
+    interact: () => {
+      if (plantedAt === null) {
+        plantedAt = Date.now();
+        patchWorldMemory({ greenhouseFlowerPlantedAt: plantedAt });
+        syncStage();
+      } else {
+        potGroup.rotation.y += 0.35;
+      }
+    },
+  };
+
+  return { group, colliders, interactables: [flowerInteractable] };
 }

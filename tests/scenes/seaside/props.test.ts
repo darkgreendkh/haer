@@ -22,7 +22,7 @@ test('the seaside has between 5 and 10 interactables (the return door not counte
 test('gulls cannot be startled again while they are flying, and land back where they were', () => {
   const layout = createSeasideLayout(SEASIDE.seed);
   const props = createSeasideProps(layout);
-  const gullsItem = props.interactables.find((it) => it.prompt() === '惊动海鸥');
+  const gullsItem = props.interactables.find((it) => it.prompt() === '喂海鸥');
   expect(gullsItem).toBeDefined();
 
   let gullMesh: THREE.InstancedMesh | undefined;
@@ -60,7 +60,7 @@ test('gulls cannot be startled again while they are flying, and land back where 
     elapsed += dt;
     props.update(dt, elapsed);
   }
-  expect(gullsItem!.prompt()).toBe('惊动海鸥');
+  expect(gullsItem!.prompt()).toBe('喂海鸥');
   for (let i = 0; i < SEASIDE.gulls; i++) {
     gullMesh!.getMatrixAt(i, mat);
     const landed = new THREE.Vector3().setFromMatrixPosition(mat);
