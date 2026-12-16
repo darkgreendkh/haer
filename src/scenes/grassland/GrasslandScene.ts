@@ -4,6 +4,7 @@ import type { FrameContext, GameScene, SceneContext, SpawnPoint, StillPose } fro
 import type { Interactable } from '../../interact/Interactable';
 import { PhysicsWorld } from '../../physics/PhysicsWorld';
 import type { PlayerController } from '../../player/PlayerController';
+import { buildWoodenBench, createSeat } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { createPaintedMaterial } from '../../render/painted';
 import { precompile } from '../../render/precompile';
@@ -11,6 +12,7 @@ import { followShadow } from '../../render/shadowFollow';
 import { stillCameraPose } from '../../ui/still';
 import { Castle } from './castle/Castle';
 import { createClouds } from './clouds';
+import { type Flowers, createFlowers } from './flowers';
 import { type GrassField, createGrassField } from './grass';
 import { type Props, createProps } from './props';
 import { HORIZON_COLOR, SUN_DIRECTION, createSky } from './sky';
@@ -44,6 +46,7 @@ export class GrasslandScene implements GameScene {
   private sky?: ReturnType<typeof createSky>;
   private clouds?: ReturnType<typeof createClouds>;
   private grass?: GrassField;
+  private foregroundFlowers?: Flowers;
   private props?: Props;
   private _castle?: Castle;
   /** Cached so the per-frame read in main.ts allocates nothing. */
@@ -90,7 +93,37 @@ export class GrasslandScene implements GameScene {
     this._castle = new Castle(physics, heightAt);
     this._castle.onEnter = () => ctx.goTo('interior', 'front-door');
     this.scene.add(this._castle.object);
-    this._interactables = [this._castle.door];
+
+    // Meadow viewing bench beside the spawn clearing, angled gently toward the castle's walking route (W4).
+    const bx = -5.2;
+    const bz = -7.5;
+    const by = heightAt(bx, bz);
+    const benchYaw = -0.22;
+    const bench = buildWoodenBench({
+      name: 'grassland-bench',
+      x: bx,
+      y: by,
+      z: bz,
+      yaw: benchYaw,
+      length: 1.7,
+    });
+    this.scene.add(bench.mesh);
+    physics.addBox(
+      { x: bench.collider.center[0], y: bench.collider.center[1], z: bench.collider.center[2] },
+      { x: bench.collider.size[0] / 2, y: bench.collider.size[1] / 2, z: bench.collider.size[2] / 2 },
+      bench.collider.rotY ?? 0,
+    );
+    const benchSeat = createSeat({
+      id: 'grassland-meadow',
+      object: bench.mesh,
+      seatPos: new THREE.Vector3(bx, by + 0.46, bz),
+      yaw: benchYaw,
+      pitch: 0.03,
+      standPos: new THREE.Vector3(bx - Math.sin(benchYaw) * 1.05, heightAt(bx - Math.sin(benchYaw) * 1.05, bz - Math.cos(benchYaw) * 1.05), bz - Math.cos(benchYaw) * 1.05),
+      onSit: ctx.sit,
+      isSitting: ctx.isSitting,
+    });
+    this._interactables = [this._castle.door, benchSeat];
 
     this.props = createProps(heightAt, WORLD.seed);
     this.scene.add(this.props.group);
@@ -98,6 +131,20 @@ export class GrasslandScene implements GameScene {
       if (c.kind === 'box') physics.addBox(c.center, c.halfExtents, c.rotationY ?? 0);
       else physics.addCylinder(c.center, c.radius, c.halfHeight);
     }
+
+    // E2 + V6: foreground wildflower ribbons framing the first-eye gaze and meadow bench (keeps central walk clear).
+    this.foregroundFlowers = createFlowers(
+      heightAt,
+      [
+        { x: -5.2, z: -6.2, radius: 3.8, count: 95 },
+        { x: 5.5, z: -8.5, radius: 4.2, count: 110 },
+        { x: -8.8, z: -13.5, radius: 4.5, count: 110 },
+        { x: 3.2, z: 21.0, radius: 4.2, count: 105 },
+        { x: 12.2, z: 18.5, radius: 4.4, count: 110 },
+      ],
+      WORLD.seed + 77,
+    );
+    this.scene.add(this.foregroundFlowers.group);
 
     // Fill every grass chunk around spawn now (about 90 ms), behind the loading fade.
     const spawnPos = this.getSpawn(spawnId).position;
@@ -143,8 +190,10 @@ export class GrasslandScene implements GameScene {
 
   update(frame: FrameContext): void {
     this.sky?.update(frame.elapsed);
-    this.clouds?.update(frame.dt);
+    const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
+    this.clouds?.update(frame.dt, cloudWind);
     this.grass?.update(frame.elapsed, frame.player);
+    this.foregroundFlowers?.update(frame.elapsed);
     this.props?.update(frame.elapsed);
     this._castle?.update(frame.dt, frame.elapsed, frame.player);
     if (this.sun) followShadow(this.sun, frame.player);
@@ -157,6 +206,7 @@ export class GrasslandScene implements GameScene {
     this._interactables = [];
     // Grass first: it removes its pooled chunk meshes and frees the shared geometry and material once.
     this.grass?.dispose();
+    this.foregroundFlowers?.dispose();
     this.props?.dispose();
     disposeObject3D(this.scene);
     this._physics?.dispose();

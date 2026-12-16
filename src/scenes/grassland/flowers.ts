@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOWERS } from '../../config';
 import { mulberry32 } from '../../core/random';
+import { windUniforms } from '../../core/WindField';
 import { createPaintedMaterial } from '../../render/painted';
 import { FRAG_NORMAL, GUST_SCALE, GUST_SPEED, WIND_DIR, WIND_GLSL } from './grass';
 import type { HeightFn } from './terrain';
@@ -9,8 +10,8 @@ const PATCH_RADIUS = 5;
 /** Wind bend relative to grass: flowers sway gently. */
 const WIND_AMPLITUDE = 0.35;
 const STEM_COLOR = 0x5b8c3a;
-/** White, pale yellow, pale purple, pink, sky blue. */
-const PETAL_COLORS = [0xf6f3ea, 0xf4e38e, 0xbaa6e2, 0xf2a9c2, 0x92c6ee];
+/** V6 storybook meadow palette: cream, buttercup gold, rich lavender & violet ribbons, rose, sky blue. */
+const PETAL_COLORS = [0xf6f2e6, 0xf3da78, 0xa88be0, 0xc3a8f0, 0xf0a6c0, 0x8fc0ea];
 
 const VERT_PARS = /* glsl */ `
 #include <common>
@@ -113,6 +114,7 @@ export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: 
     uWindDir: { value: WIND_DIR },
     uGustSpeed: { value: GUST_SPEED },
     uGustScale: { value: GUST_SCALE },
+    uMacroGust: windUniforms.uMacroGust,
     uAmp: { value: WIND_AMPLITUDE },
   };
   const stemGeo = createStemGeometry();

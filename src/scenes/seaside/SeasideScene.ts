@@ -49,7 +49,8 @@ export class SeasideScene extends WorldScene {
     this.scene.add(clouds.group);
     this.onUpdate((frame) => {
       sky.update(frame.elapsed);
-      clouds.update(frame.dt);
+      const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
+      clouds.update(frame.dt, cloudWind);
     });
     await ctx.yieldFrame();
 
@@ -76,7 +77,10 @@ export class SeasideScene extends WorldScene {
     // Stage 7: Animated sea plane
     const sea = createSea(layout.seaLevel);
     this.scene.add(sea.mesh);
-    this.onUpdate((frame) => sea.update(frame.elapsed));
+    this.onUpdate((frame) => {
+      const b = frame.breath && frame.breath.active > 0 ? frame.breath.active * (frame.breath.value - 0.5) * 2 : 0;
+      sea.update(frame.elapsed, b);
+    });
     this.onDispose(() => sea.dispose());
     await ctx.yieldFrame();
 
@@ -96,8 +100,8 @@ export class SeasideScene extends WorldScene {
     this.scene.add(buildSeasideClutter(layout));
     await ctx.yieldFrame();
 
-    // Stage 12: Interactive props and seagulls
-    this.addBuild(createSeasideProps(layout, false));
+    // Stage 12: Interactive props, sea-facing bench seat and seagulls
+    this.addBuild(createSeasideProps(layout, false, { sit: ctx.sit, isSitting: ctx.isSitting }));
     await ctx.yieldFrame();
   }
 }

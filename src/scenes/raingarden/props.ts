@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PORTAL, RAINGARDEN } from '../../config';
+import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
 import { Pulse, Spinner, Toggle } from '../../interact/behaviours';
+import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector } from '../../render/meshUtil';
 import { addOutline } from '../../render/outline';
@@ -130,7 +132,11 @@ function glassMesh(geo: THREE.BufferGeometry, name: string): THREE.Mesh {
  * (material colour only, no lights). The lamp posts have colliders; the moving pieces do not. The clutter that
  * does nothing is buildRaingardenClutter.
  */
-export function createRaingardenProps(layout: RaingardenLayout, ripples: RippleRings): RoomBuild {
+export function createRaingardenProps(
+  layout: RaingardenLayout,
+  ripples: RippleRings,
+  seatHandle?: { sit?: (seat: SeatSpec) => void; isSitting?: () => boolean },
+): RoomBuild {
   const group = new THREE.Group();
   group.name = 'raingarden-props';
   const drops = new ParticleBurst({ ...DROPS, color: DROP_COLOR, seed: RAINGARDEN.seed + 61 });
@@ -145,6 +151,7 @@ export function createRaingardenProps(layout: RaingardenLayout, ripples: RippleR
     buildBirdhouse(layout),
     buildPinwheel(layout),
     buildGardenLamps(layout),
+    buildEaveBench(layout, seatHandle),
   ];
   const interactables: Interactable[] = [];
   const colliders: Box[] = [];
@@ -549,8 +556,9 @@ function buildPinwheel(layout: RaingardenLayout): PropPart {
     }],
     update(dt, elapsed) {
       spinner.update(dt);
-      // The rain's light breeze turns it slowly, in gusts.
-      breeze += dt * (0.5 + 0.4 * Math.sin(elapsed * 0.7));
+      // The rain's light breeze turns it slowly, linked with the global wind wave (L1).
+      const gust = 0.55 + 0.9 * windUniforms.uMacroGust.value;
+      breeze += dt * (0.45 + 0.35 * Math.sin(elapsed * 0.7)) * gust;
       rotor.rotation.x = spinner.angle + breeze;
     },
   };
@@ -642,13 +650,56 @@ function buildGardenLamps(layout: RaingardenLayout): PropPart {
 }
 
 // ==========================================================================
+// Bench under the shed eaves, looking out over the rainy garden (W4)
+// ==========================================================================
+function buildEaveBench(
+  layout: RaingardenLayout,
+  seatHandle?: { sit?: (seat: SeatSpec) => void; isSitting?: () => boolean },
+): PropPart {
+  const zFront = layout.shed.center[2] + layout.shed.size[2] / 2;
+  const doorX = layout.returnDoor.position[0];
+  const frameOut = PORTAL.doorWidth / 2 + 0.12;
+  const bx = doorX + frameOut + 0.62;
+  const bz = zFront + 0.3;
+  const bench = buildWoodenBench({
+    name: 'raingarden-bench',
+    x: bx,
+    y: 0,
+    z: bz,
+    yaw: Math.PI, // faces +Z out across the garden, rose arch, pond and greenhouse
+    length: 1.05,
+    depth: 0.38,
+    seatHeight: 0.45,
+    backrest: true,
+    woodColor: COLORS.woodLight,
+    legColor: COLORS.wood,
+    outlineColor: 0x2b2520,
+  });
+  return {
+    object: bench.mesh,
+    colliders: [bench.collider],
+    interactables: [
+      createSeat({
+        id: 'raingarden-eave',
+        object: bench.mesh,
+        seatPos: new THREE.Vector3(bx, 0.45, bz),
+        yaw: Math.PI,
+        pitch: -0.02,
+        standPos: new THREE.Vector3(bx, 0, bz + 0.95),
+        onSit: seatHandle?.sit,
+        isSitting: seatHandle?.isSitting,
+      }),
+    ],
+  };
+}
+
+// ==========================================================================
 // Clutter that does nothing
 // ==========================================================================
 
 /**
- * A bench under the shed window, rain boots and a furled umbrella against the shed wall, a watering can by the
- * greenhouse door, a wheelbarrow and a stack of pots on the lawn east of the shed. The bench and the wheelbarrow
- * have colliders.
+ * Rain boots and a furled umbrella against the shed wall, a watering can by the greenhouse door, a wheelbarrow
+ * and a stack of pots on the lawn east of the shed. (The bench under the window lives in createRaingardenProps.)
  */
 export function buildRaingardenClutter(layout: RaingardenLayout): { mesh: THREE.Mesh; colliders: Box[] } {
   const c = new PieceCollector();
@@ -656,14 +707,6 @@ export function buildRaingardenClutter(layout: RaingardenLayout): { mesh: THREE.
   const zFront = layout.shed.center[2] + layout.shed.size[2] / 2;
   const doorX = layout.returnDoor.position[0];
   const frameOut = PORTAL.doorWidth / 2 + 0.12;
-
-  // Bench under the window, east of the door.
-  const bx = doorX + frameOut + 0.62;
-  const bz = zFront + 0.3;
-  c.box(1.05, 0.06, 0.38, COLORS.woodLight, bx, 0.45, bz);
-  c.box(1.05, 0.26, 0.04, COLORS.woodLight, bx, 0.72, zFront + 0.1, 0, -0.12);
-  for (const s of [-1, 1]) c.box(0.06, 0.45, 0.34, COLORS.wood, bx + s * 0.44, 0.22, bz);
-  colliders.push({ center: [bx, 0.45, bz], size: [1.1, 0.9, 0.45] });
 
   // Rain boots under the switch.
   const bootX = doorX - frameOut - 0.24;

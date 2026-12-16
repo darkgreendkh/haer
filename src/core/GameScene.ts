@@ -1,7 +1,10 @@
 import type * as THREE from 'three';
+import type { BreathState } from './BreathRhythm';
+import type { WindFrame } from './WindField';
 import type { Interactable } from '../interact/Interactable';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { PlayerController } from '../player/PlayerController';
+import type { SeatSpec } from '../player/Seat';
 import type { Portal } from '../portal/Portal';
 
 export interface SpawnPoint { position: THREE.Vector3; yaw: number }
@@ -18,6 +21,10 @@ export interface FrameContext {
    * presence causes (footprints, splashes) should happen.
    */
   remote?: boolean;
+  /** Slow breathing rhythm active while the player sits quietly (H1). */
+  breath?: BreathState;
+  /** Global rolling wind signal unifying foliage, clouds, flags and chimes (L1). */
+  wind?: WindFrame;
 }
 
 export interface SceneContext {
@@ -36,6 +43,10 @@ export interface SceneContext {
   has(id: string): boolean;
   /** Resolves on a later macrotask; scenes that may load in the background await it between build stages. */
   yieldFrame(): Promise<void>;
+  /** Seats the player gently on a bench or overlook spot (W4). Optional for headless test contexts. */
+  sit?(seat: SeatSpec): void;
+  /** True while the player is seated (W4). */
+  isSitting?(): boolean;
 }
 
 export interface StillPose {

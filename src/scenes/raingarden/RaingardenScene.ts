@@ -112,20 +112,33 @@ export class RaingardenScene extends WorldScene {
     this.addColliders(furnishings.colliders);
     await ctx.yieldFrame();
 
-    // Stage 13: pond and puddles, footstep splashes
+    // Stage 13: pond and puddles, footstep splashes, and calm breathing pond ripples when seated (H1)
     const ripples = new RippleRings(RAINGARDEN.ripples);
     const water = createGardenWater(layout, sky.uniforms, ripples);
     const splashes = createSplashes(layout, ripples);
+    let lastBreathPhase = 0;
     this.scene.add(water.group);
     this.onUpdate((frame) => {
       water.update(frame.elapsed);
-      if (!frame.remote) splashes.update(frame.dt, frame.player);
+      if (!frame.remote) {
+        splashes.update(frame.dt, frame.player);
+        const b = frame.breath;
+        if (b && b.active > 0.4) {
+          // Spawn a soft pond ripple right as each slow 10 s breath crests.
+          if (lastBreathPhase < 0.45 && b.phase >= 0.45) {
+            ripples.spawn(layout.pond.center[0], layout.pond.center[1], 0.75);
+          }
+          lastBreathPhase = b.phase;
+        } else {
+          lastBreathPhase = 0;
+        }
+      }
     });
     this.onDispose(() => water.dispose());
     await ctx.yieldFrame();
 
-    // Stage 14: interactables (roof vent, branches, lily pad, birdhouse, pinwheel, garden lamps)
-    this.addBuild(createRaingardenProps(layout, ripples));
+    // Stage 14: interactables (roof vent, branches, lily pad, birdhouse, pinwheel, garden lamps, eave bench)
+    this.addBuild(createRaingardenProps(layout, ripples, { sit: ctx.sit, isSitting: ctx.isSitting }));
     await ctx.yieldFrame();
 
     // Stage 15: clutter that does nothing (bench, boots, umbrella, watering can, wheelbarrow, pots)

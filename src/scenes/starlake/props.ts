@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { STARLAKE } from '../../config';
+import { currentBreath } from '../../core/BreathRhythm';
 import { mulberry32 } from '../../core/random';
+import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
 import { Swing } from '../../interact/behaviours';
+import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 import { addOutline } from '../../render/outline';
@@ -89,6 +92,8 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
   sky: SkyUniforms;
   lake: { setGlint(i: number, pos: THREE.Vector3, intensity: number): void };
   ripples: RippleRings;
+  sit?: (seat: SeatSpec) => void;
+  isSitting?: () => boolean;
 }): RoomBuild {
   const group = new THREE.Group();
   group.name = 'starlake-props';
@@ -159,6 +164,18 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
         glassMat.color.copy(lit ? LANTERN_ON : LANTERN_OFF);
         fx.lake.setGlint(i, glintAt, lit ? 1 : 0);
       },
+    });
+    // H1: while seated, lit lanterns softly breathe on the 10-second calm rhythm.
+    updaters.push(() => {
+      if (!lit) return;
+      if (currentBreath.active > 0) {
+        const pulse = 1 + currentBreath.active * 0.22 * (currentBreath.value - 0.5);
+        glassMat.color.copy(LANTERN_ON).multiplyScalar(pulse);
+        fx.lake.setGlint(i, glintAt, pulse);
+      } else {
+        glassMat.color.copy(LANTERN_ON);
+        fx.lake.setGlint(i, glintAt, 1);
+      }
     });
   });
 
@@ -432,13 +449,48 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
     },
   });
   updaters.push((dt, elapsed) => {
+    const gust = 0.65 + 0.85 * windUniforms.uMacroGust.value;
     for (let k = 0; k < chimeTubes.length; k++) {
       const t = chimeTubes[k];
       t.swing.update(dt);
-      const angle = t.swing.angle + 0.03 * Math.sin(elapsed * 0.9 + k * 1.3);
+      const angle = t.swing.angle + 0.03 * gust * Math.sin(elapsed * 0.9 + k * 1.3);
       t.pivot.rotation.set(angle * Math.cos(t.axis), 0, angle * Math.sin(t.axis));
     }
   });
+
+  // ==========================================================================
+  // Boathouse front bench facing out across the moonlit lake (W4)
+  // ==========================================================================
+  const benchX = -2.5;
+  const benchZ = bz0 - 0.36;
+  const lakeBench = buildWoodenBench({
+    name: 'starlake-bench',
+    x: benchX,
+    y: fy,
+    z: benchZ,
+    yaw: 0, // faces -Z across the lake, jetty lanterns and moon
+    length: 1.5,
+    depth: 0.42,
+    seatHeight: 0.45,
+    backrest: true,
+    woodColor: COLORS.wood,
+    legColor: COLORS.woodDark,
+    outlineColor: 0x2b1d14,
+  });
+  group.add(lakeBench.mesh);
+  colliders.push(lakeBench.collider);
+  interactables.push(
+    createSeat({
+      id: 'starlake-shore',
+      object: lakeBench.mesh,
+      seatPos: new THREE.Vector3(benchX, fy + 0.45, benchZ),
+      yaw: 0,
+      pitch: 0.05,
+      standPos: new THREE.Vector3(benchX, fy, benchZ - 1.05),
+      onSit: fx.sit,
+      isSitting: fx.isSitting,
+    }),
+  );
 
   group.add(posts.build('starlake-lantern-posts', 0x2b1d14));
 
@@ -457,21 +509,13 @@ export function createStarlakeProps(layout: StarlakeLayout, fx: {
 }
 
 /**
- * Static clutter by the boathouse, not interactable: a bench under the west front window, a barrel and a rope coil
- * at the west corner, a fishing net on the west wall, two oars drying against the east wall. The bench and the
- * barrel have colliders.
+ * Static clutter by the boathouse, not interactable: a barrel and a rope coil at the west corner, a fishing net on
+ * the west wall, two oars drying against the east wall. (The front-window bench lives in createStarlakeProps as a seat.)
  */
 export function buildStarlakeClutter(layout: StarlakeLayout): { mesh: THREE.Mesh; colliders: Box[] } {
   const { x0: bx0, x1: bx1, z0: bz0, floorY: fy } = layout.boathouse;
   const clutter = new PieceCollector();
   const colliders: Box[] = [];
-  // Bench under the west front window.
-  const benchX = -2.5;
-  const benchZ = bz0 - 0.32;
-  clutter.box(1.5, 0.07, 0.4, COLORS.wood, benchX, fy + 0.45, benchZ);
-  clutter.box(1.5, 0.3, 0.05, COLORS.wood, benchX, fy + 0.72, bz0 - 0.1, 0, -0.12);
-  for (const s of [-1, 1]) clutter.box(0.08, 0.45, 0.36, COLORS.woodDark, benchX + s * 0.62, fy + 0.22, benchZ);
-  colliders.push({ center: [benchX, fy + 0.45, benchZ], size: [1.5, 0.9, 0.5] });
   // Barrel and rope coil at the west corner.
   const barrelX = bx0 - 0.55;
   const barrelZ = bz0 + 0.7;

@@ -94,13 +94,19 @@ export class SnowpeakScene extends WorldScene {
       merged: true,
     });
     this.scene.add(clouds.group);
-    this.onUpdate((frame) => clouds.update(frame.dt));
+    this.onUpdate((frame) => {
+      const cloudWind = frame.wind ? 0.8 + 0.45 * frame.wind.macro : 1;
+      clouds.update(frame.dt, cloudWind);
+    });
     await ctx.yieldFrame();
 
     // Stage 9: sea of clouds
     const cloudSea = createCloudSea(layout, HORIZON);
     this.scene.add(cloudSea.mesh);
-    this.onUpdate((frame) => cloudSea.update(frame.elapsed));
+    this.onUpdate((frame) => {
+      const b = frame.breath && frame.breath.active > 0 ? frame.breath.active * (frame.breath.value - 0.5) * 2 : 0;
+      cloudSea.update(frame.elapsed, b);
+    });
     this.onDispose(() => cloudSea.dispose());
     await ctx.yieldFrame();
 
@@ -127,8 +133,8 @@ export class SnowpeakScene extends WorldScene {
     this.onDispose(() => footprints.dispose());
     await ctx.yieldFrame();
 
-    // Stage 13: interactables — bell, snowman, ice axe, cairn, lantern, snowy pine and sled (one shared snow burst)
-    this.addBuild(createSnowpeakProps(layout, this.wind));
+    // Stage 13: interactables — bell, snowman, ice axe, cairn, lantern, snowy pine, sled and lookout bench
+    this.addBuild(createSnowpeakProps(layout, this.wind, { sit: ctx.sit, isSitting: ctx.isSitting }));
     await ctx.yieldFrame();
 
     // Stage 14: clutter that does nothing — woodpile, shovel, crate, signpost, loose stones

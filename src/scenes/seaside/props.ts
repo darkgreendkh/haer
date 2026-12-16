@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SEASIDE } from '../../config';
+import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
 import { Swing, Toggle } from '../../interact/behaviours';
+import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 import { createPaintedMaterial } from '../../render/painted';
@@ -132,9 +134,8 @@ export function buildSeasideClutter(layout: SeasideLayout): THREE.Mesh {
   clutter.box(2.4, 0.24, 0.95, NET, -18.5, QUAY_Y + 0.12, -10.7, 0.12);
   clutter.box(1.9, 0.18, 0.8, NET, 18.2, QUAY_Y + 0.09, -10.8, -0.18);
 
-  // Wooden benches along the plaza sides (clear of central paths)
+  // Wooden benches along the plaza sides (the west sea-facing bench lives in createSeasideProps as a seat)
   for (const [bx, bz, bry] of [
-    [-9.5, -3.2, 0],
     [9.5, -3.2, 0],
     [9.8, 3.2, Math.PI],
   ] as const) {
@@ -172,7 +173,11 @@ export function buildSeasideClutter(layout: SeasideLayout): THREE.Mesh {
   return clutter.build('seaside-clutter', 0x47392d);
 }
 
-export function createSeasideProps(layout: SeasideLayout, includeClutter = true): RoomBuild {
+export function createSeasideProps(
+  layout: SeasideLayout,
+  includeClutter = true,
+  seatHandle?: { sit?: (seat: SeatSpec) => void; isSitting?: () => boolean },
+): RoomBuild {
   const group = new THREE.Group();
   group.name = 'seaside-props';
   const interactables: Interactable[] = [];
@@ -283,9 +288,10 @@ export function createSeasideProps(layout: SeasideLayout, includeClutter = true)
     },
   });
   updaters.push((dt, elapsed) => {
+    const gust = 0.65 + 0.85 * windUniforms.uMacroGust.value;
     for (let i = 0; i < clothSwings.length; i++) {
       clothSwings[i].update(dt);
-      const breeze = Math.sin(elapsed * 1.45 + i * 0.95) * 0.09;
+      const breeze = Math.sin(elapsed * 1.45 + i * 0.95) * 0.09 * gust;
       clothPivots[i].rotation.x = breeze + clothSwings[i].angle;
     }
   });
@@ -735,6 +741,38 @@ export function createSeasideProps(layout: SeasideLayout, includeClutter = true)
     northShutterPivot.rotation.y = a;
     southShutterPivot.rotation.y = -a;
   });
+
+  // ============================================================================
+  // 8. INTERACTABLE 8: HARBOUR OVERLOOK BENCH (W4)
+  // ============================================================================
+  const harbourBench = buildWoodenBench({
+    name: 'seaside-harbour-bench',
+    x: -9.5,
+    y: PLAZA_Y,
+    z: -3.2,
+    yaw: 0, // faces -Z straight out across the quay, pier and sea
+    length: 1.7,
+    depth: 0.52,
+    seatHeight: 0.48,
+    backrest: true,
+    woodColor: WOOD,
+    legColor: DARK_WOOD,
+    outlineColor: 0x3a2b1d,
+  });
+  group.add(harbourBench.mesh);
+  colliders.push(harbourBench.collider);
+  interactables.push(
+    createSeat({
+      id: 'seaside-harbour',
+      object: harbourBench.mesh,
+      seatPos: new THREE.Vector3(-9.5, PLAZA_Y + 0.48, -3.2),
+      yaw: 0,
+      pitch: 0.02,
+      standPos: new THREE.Vector3(-9.5, PLAZA_Y, -4.3),
+      onSit: seatHandle?.sit,
+      isSitting: seatHandle?.isSitting,
+    }),
+  );
 
   return {
     group,

@@ -60,7 +60,8 @@ test('castle-exit spawn falls back to the default spawn when the castle is not d
   const exit = gs.getSpawn('castle-exit');
   expect(exit.position.distanceTo(def.position)).toBeLessThan(1e-6);
   expect(exit.yaw).toBe(def.yaw);
-  expect(gs.interactables).toEqual([gs.castle!.door]);
+  expect(gs.interactables).toContain(gs.castle!.door);
+  expect(gs.interactables.some((it) => it.prompt() === '坐一会儿')).toBe(true);
   gs.dispose();
   castleState.docked = prevDocked;
 });

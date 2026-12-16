@@ -97,8 +97,8 @@ export class StarlakeScene extends WorldScene {
     this.onDispose(() => flies.dispose());
     await ctx.yieldFrame();
 
-    // Stage 10: interactables (lanterns, boat, skipping stones, telescope, wind chime)
-    this.addBuild(createStarlakeProps(layout, { sky: sky.uniforms, lake, ripples }));
+    // Stage 10: interactables (lanterns, boat, skipping stones, telescope, wind chime, shore bench)
+    this.addBuild(createStarlakeProps(layout, { sky: sky.uniforms, lake, ripples, sit: ctx.sit, isSitting: ctx.isSitting }));
     await ctx.yieldFrame();
 
     // Stage 11: clutter by the boathouse

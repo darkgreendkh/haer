@@ -200,7 +200,7 @@ test('a player waiting on the stair footprint while the castle docks is not trap
   expect(phys(c).castRayDown(spot.x, spot.z, 50)!).toBeLessThan(0.05); // no stair colliders around the player yet
 
   const before = player.position.clone();
-  walkPlayer(c, { position: spot, yaw }, 1.5, undefined, FORWARD, player);
+  walkPlayer(c, { position: spot, yaw }, 2.0, undefined, FORWARD, player);
   expect(player.position.distanceTo(before)).toBeGreaterThan(4); // walked out freely
   tick(c, 0.1, player.position);
   const tread3 = phys(c).castRayDown(spot.x, spot.z, 50)!;

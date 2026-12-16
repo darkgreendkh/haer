@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../core/random';
 import { createPaintedMaterial } from '../../render/painted';
+import { SUN_DIRECTION } from './sky';
 
 const DEFAULT_COUNT = 24;
 /** Clouds spawn within this radius and wrap at +/- this X. */
@@ -41,7 +42,7 @@ export function createClouds(
   seed: number,
   count = DEFAULT_COUNT,
   opts?: CloudOptions,
-): { group: THREE.Group; update(dt: number): void } {
+): { group: THREE.Group; update(dt: number, windScale?: number): void } {
   const rng = mulberry32(seed);
   const color = opts?.color ?? CLOUD_COLOR;
   const minHeight = opts?.minHeight ?? MIN_HEIGHT;
@@ -53,6 +54,30 @@ export function createClouds(
   const material = createPaintedMaterial({ color });
   // Clouds sit far out, often beyond fogFar: scene fog would flatten them to the horizon colour.
   material.fog = false;
+  // V5: warm sunlit cream on sun-facing tops, cool lavender-blue watercolour shade on undersides.
+  const baseCompile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    baseCompile.call(material, shader, renderer);
+    shader.uniforms.uCloudSunDir = { value: SUN_DIRECTION };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCloudWorldNormal;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\nvec3 cloudN = objectNormal;\n#ifdef USE_INSTANCING\n  cloudN = mat3( instanceMatrix ) * cloudN;\n#endif\nvCloudWorldNormal = normalize( mat3( modelMatrix ) * cloudN );',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <gradientmap_pars_fragment>', '#include <gradientmap_pars_fragment>\nuniform vec3 uCloudSunDir;\nvarying vec3 vCloudWorldNormal;')
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          float sunLit = smoothstep( -0.35, 0.55, dot( normalize( vCloudWorldNormal ), uCloudSunDir ) * 0.7 + vCloudWorldNormal.y * 0.35 );
+          vec3 cloudTint = mix( vec3( 0.84, 0.89, 1.03 ), vec3( 1.08, 1.03, 0.94 ), sunLit );
+          outgoingLight *= cloudTint;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  material.customProgramCacheKey = () => 'painted-cloud';
 
   const merged = opts?.merged === true;
   const group = new THREE.Group();
@@ -84,8 +109,8 @@ export function createClouds(
     else group.add(cloud);
   }
 
-  const drift = (cloud: THREE.Object3D, dt: number): void => {
-    cloud.position.x += DRIFT_SPEED * dt;
+  const drift = (cloud: THREE.Object3D, dt: number, windScale: number): void => {
+    cloud.position.x += DRIFT_SPEED * windScale * dt;
     if (cloud.position.x > fieldRadius) cloud.position.x -= 2 * fieldRadius;
     cloud.scale.setScalar(edgeScale(cloud.position.x, fieldRadius, edgeFade));
   };
@@ -93,8 +118,8 @@ export function createClouds(
   if (!merged) {
     return {
       group,
-      update(dt: number) {
-        for (const cloud of group.children) drift(cloud, dt);
+      update(dt: number, windScale = 1) {
+        for (const cloud of group.children) drift(cloud, dt, windScale);
       },
     };
   }
@@ -120,8 +145,8 @@ export function createClouds(
 
   return {
     group,
-    update(dt: number) {
-      for (const cloud of clouds) drift(cloud, dt);
+    update(dt: number, windScale = 1) {
+      for (const cloud of clouds) drift(cloud, dt, windScale);
       writeInstances();
     },
   };

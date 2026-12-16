@@ -36,8 +36,9 @@ test('walks forward on a box floor', () => {
   physics.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(100, 0.5, 100));
   attach();
   run(player, physics, 120, FORWARD);
-  expect(player.position.z).toBeGreaterThan(-8.5);
-  expect(player.position.z).toBeLessThan(-7.5);
+  // Calm strolling speed (2.8 m/s) with soft 0.24 s acceleration covers ~5.4 m over 2 s.
+  expect(player.position.z).toBeGreaterThan(-6.0);
+  expect(player.position.z).toBeLessThan(-5.0);
   expect(Math.abs(player.position.y - 0.5)).toBeLessThan(0.1);
   physics.dispose();
 });
@@ -162,4 +163,42 @@ test('re-attaching to a new world after the old one is disposed works', () => {
   expect(a.player.position.x).toBeCloseTo(3, 2);
   expect(Math.abs(a.player.position.y - 0.5)).toBeLessThan(0.1);
   b.dispose();
+});
+
+test('sitting lowers eye height, allows looking around, tracks quiet minute, and stands up on movement (W4)', () => {
+  const { physics, camera, player, attach } = setup(new THREE.Vector3(0, 0.5, 0));
+  physics.addBox(new THREE.Vector3(0, 0, 0), new THREE.Vector3(100, 0.5, 100));
+  attach();
+  const events: Array<{ sitting: boolean; seatId: string | null }> = [];
+  let quietSeat: string | null = null;
+  player.onSitChange = (e) => events.push(e);
+  player.onQuietMinute = (id) => { quietSeat = id; };
+
+  player.sit({
+    id: 'test-bench',
+    position: new THREE.Vector3(0, 0.96, -2),
+    yaw: 0,
+    standPosition: new THREE.Vector3(0, 0.5, -1),
+  });
+  expect(player.sitting).toBe(true);
+  expect(events).toEqual([{ sitting: true, seatId: 'test-bench' }]);
+
+  // Transition completes in ~0.65 s and camera rests at seated height (~0.96 + 0.72 = 1.68, below standing 0.5 + 1.6 = 2.1).
+  run(player, physics, 50, IDLE);
+  expect(camera.position.y).toBeCloseTo(0.96 + 0.72, 2);
+
+  // Mouse look works while seated.
+  run(player, physics, 2, IDLE, true, { dx: 100, dy: 0 });
+  expect(player.yaw).toBeLessThan(0);
+
+  // Quiet minute triggers after 60 s seated.
+  for (let i = 0; i < 61; i++) player.update(1, IDLE, NO_LOOK, true);
+  expect(player.quietSitting).toBe(true);
+  expect(quietSeat).toBe('test-bench');
+
+  // Pressing a movement key stands back up cleanly.
+  run(player, physics, 40, FORWARD);
+  expect(player.sitting).toBe(false);
+  expect(events[events.length - 1]).toEqual({ sitting: false, seatId: null });
+  physics.dispose();
 });

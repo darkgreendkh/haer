@@ -3,6 +3,7 @@ import { SNOWPEAK } from '../../config';
 import { mulberry32 } from '../../core/random';
 import type { Interactable } from '../../interact/Interactable';
 import { Toggle } from '../../interact/behaviours';
+import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 import { createPaintedMaterial } from '../../render/painted';
@@ -111,7 +112,11 @@ function setShown(o: THREE.Object3D, on: boolean): void {
  * Both kinds of snow share one ParticleBurst. Only the cairn and the pine have colliders. The clutter that does
  * nothing is buildSnowpeakClutter.
  */
-export function createSnowpeakProps(layout: SnowpeakLayout, wind: Wind): RoomBuild {
+export function createSnowpeakProps(
+  layout: SnowpeakLayout,
+  wind: Wind,
+  seatHandle?: { sit?: (seat: SeatSpec) => void; isSitting?: () => boolean },
+): RoomBuild {
   const group = new THREE.Group();
   group.name = 'snowpeak-props';
   const snow = new ParticleBurst({ ...SNOW_BURST, color: SNOW_WHITE, seed: SNOWPEAK.seed + 71 });
@@ -126,6 +131,7 @@ export function createSnowpeakProps(layout: SnowpeakLayout, wind: Wind): RoomBui
     buildLantern(layout),
     buildPine(layout, snow),
     buildSled(layout),
+    buildOverlookBench(layout, seatHandle),
   ];
   const interactables: Interactable[] = [];
   const colliders: Box[] = [];
@@ -736,4 +742,43 @@ export function buildSnowpeakClutter(layout: SnowpeakLayout): { mesh: THREE.Mesh
   }
 
   return { mesh: c.build('snowpeak-clutter', 0x2b2520), colliders };
+}
+
+/** Weathered timber lookout bench on the west side of the hut deck, facing out over the ridge & cloud sea (W4). */
+function buildOverlookBench(
+  layout: SnowpeakLayout,
+  seatHandle?: { sit?: (seat: SeatSpec) => void; isSitting?: () => boolean },
+): PropPart {
+  const bx = -2.6;
+  const bz = layout.hut.deck.max.z - 1.1;
+  const bench = buildWoodenBench({
+    name: 'snowpeak-bench',
+    x: bx,
+    y: 0,
+    z: bz,
+    yaw: 0, // faces -Z up the snowy ridge toward the summit bell and sea of clouds
+    length: 1.45,
+    depth: 0.44,
+    seatHeight: 0.45,
+    backrest: true,
+    woodColor: COLORS.slat,
+    legColor: COLORS.timberDark,
+    outlineColor: 0x2b221a,
+  });
+  return {
+    object: bench.mesh,
+    colliders: [bench.collider],
+    interactables: [
+      createSeat({
+        id: 'snowpeak-deck',
+        object: bench.mesh,
+        seatPos: new THREE.Vector3(bx, 0.45, bz),
+        yaw: 0,
+        pitch: 0.05,
+        standPos: new THREE.Vector3(bx, 0, bz - 1.05),
+        onSit: seatHandle?.sit,
+        isSitting: seatHandle?.isSitting,
+      }),
+    ],
+  };
 }

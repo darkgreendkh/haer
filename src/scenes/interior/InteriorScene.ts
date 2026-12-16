@@ -74,7 +74,7 @@ export class InteriorScene implements GameScene {
   private backdrop?: ReturnType<typeof createBackdrop>;
   private readonly _interactables: Interactable[] = [];
   private readonly _portals: Portal[] = [];
-  private readonly updaters: Array<(dt: number, elapsed: number, player: THREE.Vector3) => void> = [];
+  private readonly updaters: Array<(frame: FrameContext) => void> = [];
   private readonly disposers: Array<() => void> = [];
 
   get physics(): PhysicsWorld {
@@ -171,7 +171,7 @@ export class InteriorScene implements GameScene {
     this.scene.add(magic.door.group);
     this.addInteractable(magic.door.interactable);
     this._portals.push(magic.door);
-    this.updaters.push((dt, _elapsed, player) => magic.update(dt, player));
+    this.updaters.push((frame) => magic.update(frame.dt, frame.player));
     this.disposers.push(() => magic.dispose());
     await ctx.yieldFrame();
 
@@ -183,6 +183,8 @@ export class InteriorScene implements GameScene {
           const id = WORLD_DIAL[magicDoorState.dial].id;
           return !ctx.has(id) || ctx.isReady(id);
         },
+        sit: ctx.sit,
+        isSitting: ctx.isSitting,
       }),
       physics,
     );
@@ -191,7 +193,7 @@ export class InteriorScene implements GameScene {
     await ctx.yieldFrame();
     this.mountRoom(createBedroom(layout), physics);
     await ctx.yieldFrame();
-    this.mountRoom(createTerrace(layout), physics);
+    this.mountRoom(createTerrace(layout, { sit: ctx.sit, isSitting: ctx.isSitting }), physics);
     await ctx.yieldFrame();
 
     await precompile(ctx.renderer, this.scene, ctx.camera, ctx.renderTarget);
@@ -211,7 +213,7 @@ export class InteriorScene implements GameScene {
         );
       }
     }
-    this.updaters.push((dt, elapsed) => room.update(dt, elapsed));
+    this.updaters.push((frame) => room.update(frame.dt, frame.elapsed, frame));
     this.disposers.push(() => room.dispose());
   }
 
@@ -254,8 +256,8 @@ export class InteriorScene implements GameScene {
       },
     });
 
-    this.updaters.push((dt) => {
-      toggle.update(dt);
+    this.updaters.push((frame) => {
+      toggle.update(frame.dt);
       hinge.rotation.y = toggle.t * (Math.PI * 0.5);
       if (triggered && !transitioned && !toggle.moving && toggle.open) {
         transitioned = true;
@@ -302,7 +304,7 @@ export class InteriorScene implements GameScene {
 
   update(frame: FrameContext): void {
     for (let i = 0; i < this.updaters.length; i++) {
-      this.updaters[i](frame.dt, frame.elapsed, frame.player);
+      this.updaters[i](frame);
     }
   }
 

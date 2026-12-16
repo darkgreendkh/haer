@@ -9,6 +9,7 @@ const SEA_SEGMENTS = 64;
 const VERT = /* glsl */ `
 uniform float uTime;
 uniform float uAmp;
+uniform float uBreath;
 varying vec3 vWorldPos;
 varying float vWave;
 varying vec3 vNormalDir;
@@ -18,7 +19,7 @@ void main() {
   float w1 = sin(wp.x * 0.14 + uTime * 1.15 + wp.z * 0.08);
   float w2 = cos(wp.z * 0.19 - uTime * 0.92 + wp.x * 0.05);
   float w3 = sin((wp.x - wp.z) * 0.31 + uTime * 1.55) * 0.45;
-  float h = (w1 * 0.5 + w2 * 0.35 + w3 * 0.25) * uAmp;
+  float h = (w1 * 0.5 + w2 * 0.35 + w3 * 0.25) * uAmp * (1.0 + uBreath * 0.35) + uBreath * 0.08;
   wp.y += h;
 
   // Approximate wave normal for toon specular shimmer
@@ -38,6 +39,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform float uTime;
+uniform float uBreath;
 uniform vec3 uHorizon;
 uniform vec3 uSunDir;
 uniform sampler2D uPaper;
@@ -87,9 +89,9 @@ void main() {
   // Animated white surf foam band hugging quay, pier, and rocky capes
   float ripple = sin(xz.x * 0.75 + xz.y * 0.65 + uTime * 2.1) * 0.28
                + cos(xz.x * 1.4 - xz.y * 1.1 - uTime * 1.6) * 0.14;
-  float foamMain = 1.0 - smoothstep(0.65, 1.35, shoreDist + ripple);
-  float foamRing = smoothstep(1.9, 2.35, shoreDist + ripple * 1.2)
-                 * (1.0 - smoothstep(2.45, 2.95, shoreDist + ripple * 1.2))
+  float foamMain = 1.0 - smoothstep(0.65, 1.35, shoreDist + ripple - uBreath * 0.45);
+  float foamRing = smoothstep(1.9, 2.35, shoreDist + ripple * 1.2 - uBreath * 0.45)
+                 * (1.0 - smoothstep(2.45, 2.95, shoreDist + ripple * 1.2 - uBreath * 0.45))
                  * (0.5 + 0.5 * sin(uTime * 1.8 - shoreDist * 1.5));
   float foam = clamp(foamMain + foamRing * 0.55, 0.0, 1.0);
   col = mix(col, vec3(0.94, 0.96, 0.95), foam * 0.88);
@@ -111,18 +113,20 @@ void main() {
 
 export function createSea(seaLevel: number): {
   mesh: THREE.Mesh;
-  update(elapsed: number): void;
+  update(elapsed: number, breathOffset?: number): void;
   dispose(): void;
 } {
   const geo = new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE, SEA_SEGMENTS, SEA_SEGMENTS);
   geo.rotateX(-Math.PI / 2);
 
   const uTime = { value: 0 };
+  const uBreath = { value: 0 };
   const sunDir = new THREE.Vector3(-0.82, 0.42, 0.39).normalize();
 
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTime,
+      uBreath,
       uAmp: { value: SEASIDE.waveAmplitude },
       uHorizon: { value: HORIZON_COLOR },
       uSunDir: { value: sunDir },
@@ -144,8 +148,9 @@ export function createSea(seaLevel: number): {
 
   return {
     mesh,
-    update(elapsed: number) {
+    update(elapsed: number, breathOffset = 0) {
       uTime.value = elapsed;
+      uBreath.value = breathOffset;
     },
     dispose() {
       geo.dispose();

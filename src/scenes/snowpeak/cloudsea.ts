@@ -15,15 +15,17 @@ const BILLOW_DEPTH = 40;
 
 const VERT = /* glsl */ `
 uniform float uTime;
+uniform float uBreath;
 varying vec2 vXZ;
 varying float vSwell;
 
 void main() {
   vec4 world = modelMatrix * vec4( position, 1.0 );
-  // Gentle long-wavelength undulation so the sea of clouds breathes beneath the cliffs.
+  // Gentle long-wavelength undulation so the sea of clouds breathes beneath the cliffs (H1).
   float swell =
     1.4 * sin( world.x * 0.018 + uTime * 0.08 ) * cos( world.z * 0.016 - uTime * 0.05 ) +
-    0.8 * sin( ( world.x + world.z ) * 0.032 + uTime * 0.11 );
+    0.8 * sin( ( world.x + world.z ) * 0.032 + uTime * 0.11 ) +
+    uBreath * 2.2;
   world.y += swell;
   vXZ = world.xz;
   vSwell = swell;
@@ -108,9 +110,10 @@ void main() {
 export function createCloudSea(
   layout: SnowpeakLayout,
   horizon: THREE.Color,
-): { mesh: THREE.Mesh; update(elapsed: number): void; dispose(): void } {
+): { mesh: THREE.Mesh; update(elapsed: number, breathOffset?: number): void; dispose(): void } {
   const uniforms = {
     uTime: { value: 0 },
+    uBreath: { value: 0 },
     uTop: { value: new THREE.Color(TOP) },
     uMid: { value: new THREE.Color(MID) },
     uShade: { value: new THREE.Color(SHADE) },
@@ -140,8 +143,9 @@ export function createCloudSea(
 
   return {
     mesh,
-    update(elapsed: number) {
+    update(elapsed: number, breathOffset = 0) {
       uniforms.uTime.value = elapsed;
+      uniforms.uBreath.value = breathOffset;
     },
     dispose() {
       ringed.dispose();

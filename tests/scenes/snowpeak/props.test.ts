@@ -108,8 +108,8 @@ test('the summit has between 5 and 10 interactables (the return door not counted
   const own = scene.interactables.filter((it) => it.prompt() !== '城堡那边正在准备…');
   expect(own.length).toBeGreaterThanOrEqual(5);
   expect(own.length).toBeLessThanOrEqual(10);
-  expect(own.length).toBe(7);
-  for (const prompt of PROMPTS) expect(own.some((it) => it.prompt() === prompt), prompt).toBe(true);
+  expect(own.length).toBe(8);
+  for (const prompt of ['坐一会儿', ...PROMPTS]) expect(own.some((it) => it.prompt() === prompt), prompt).toBe(true);
   scene.dispose();
 
   // Where they are.

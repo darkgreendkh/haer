@@ -1,12 +1,20 @@
 import * as THREE from 'three';
+import type { FrameContext } from '../../core/GameScene';
+import { windUniforms } from '../../core/WindField';
 import type { Interactable } from '../../interact/Interactable';
 import { Spinner, Swing } from '../../interact/behaviours';
+import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import type { RoomBuild } from '../RoomBuild';
 import type { Box, Layout } from './layout';
 import { PieceCollector } from '../../render/meshUtil';
 
-export function createTerrace(layout: Layout): RoomBuild {
+export interface TerraceSeatHandle {
+  sit?: (seat: SeatSpec) => void;
+  isSitting?: () => boolean;
+}
+
+export function createTerrace(layout: Layout, seatHandle?: TerraceSeatHandle): RoomBuild {
   const group = new THREE.Group();
   group.name = 'room-terrace';
   const y0 = layout.rooms.terrace.floorY; // 9.0
@@ -35,13 +43,35 @@ export function createTerrace(layout: Layout): RoomBuild {
   stat.box(0.62, 0.48, 0.58, WOOD, -0.55, y0 + 0.24, -2.3, -0.12);
   colliders.push({ center: [-1.1, y0 + 0.5, -2.15], size: [1.3, 1.0, 0.9] });
 
-  // Garden bench along east railing (x = 5.3, z = -0.5, facing -X)
-  stat.box(0.52, 0.07, 1.75, WOOD, 5.3, y0 + 0.46, -0.5); // seat
-  stat.box(0.07, 0.44, 1.75, WOOD, 5.54, y0 + 0.72, -0.5); // backrest
-  for (const sz of [-0.7, 0.7]) {
-    stat.box(0.46, 0.44, 0.08, DARK_WOOD, 5.3, y0 + 0.22, -0.5 + sz);
-  }
-  colliders.push({ center: [5.3, y0 + 0.46, -0.5], size: [0.58, 0.92, 1.8] });
+  // Garden bench along east railing (x = 5.3, z = -0.5, facing -X) — interactive seat (W4)
+  const terraceBench = buildWoodenBench({
+    name: 'terrace-bench',
+    x: 5.3,
+    y: y0,
+    z: -0.5,
+    yaw: Math.PI / 2,
+    length: 1.75,
+    depth: 0.52,
+    seatHeight: 0.46,
+    backrest: true,
+    woodColor: WOOD,
+    legColor: DARK_WOOD,
+    outlineColor: 0x3f2d20,
+  });
+  group.add(terraceBench.mesh);
+  colliders.push(terraceBench.collider);
+  interactables.push(
+    createSeat({
+      id: 'castle-terrace',
+      object: terraceBench.mesh,
+      seatPos: new THREE.Vector3(5.3, y0 + 0.46, -0.5),
+      yaw: Math.PI / 2, // faces -X across the terrace and sky
+      pitch: 0.04,
+      standPos: new THREE.Vector3(4.3, y0, -0.5),
+      onSit: seatHandle?.sit,
+      isSitting: seatHandle?.isSitting,
+    }),
+  );
 
   // Fixed tripod legs for brass telescope at (-0.85, y0, 1.75)
   stat.cyl(0.035, 0.045, 1.18, DARK_WOOD, -0.85 - 0.24, y0 + 0.56, 1.75 - 0.14, 6, -0.2, 0.25);
@@ -153,7 +183,8 @@ export function createTerrace(layout: Layout): RoomBuild {
   });
   updaters.push((dt, elapsed) => {
     plantSwing.update(dt);
-    const wind = 0.025 * Math.sin(elapsed * 1.9);
+    const gust = 0.6 + 0.8 * windUniforms.uMacroGust.value;
+    const wind = 0.025 * gust * Math.sin(elapsed * 1.9);
     foliagePivot.rotation.z = plantSwing.angle + wind;
     foliagePivot.rotation.x = plantSwing.angle * 0.35;
   });
@@ -182,7 +213,8 @@ export function createTerrace(layout: Layout): RoomBuild {
   });
   updaters.push((dt, elapsed) => {
     flagSwing.update(dt);
-    const breeze = 0.05 * Math.sin(elapsed * 2.4);
+    const gust = 0.6 + 0.9 * windUniforms.uMacroGust.value;
+    const breeze = 0.055 * gust * Math.sin(elapsed * 2.4);
     flagPivot.rotation.z = flagSwing.angle * 0.35;
     flagPivot.rotation.y = flagSwing.angle * 0.9 + breeze;
   });
@@ -219,7 +251,7 @@ export function createTerrace(layout: Layout): RoomBuild {
     interactables,
     lights,
     colliders,
-    update(dt: number, elapsed: number) {
+    update(dt: number, elapsed: number, _frame?: FrameContext) {
       for (let i = 0; i < updaters.length; i++) updaters[i](dt, elapsed);
     },
     dispose() {

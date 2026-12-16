@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { currentBreath } from '../../core/BreathRhythm';
 import type { Interactable } from '../../interact/Interactable';
 import { Swing, Toggle } from '../../interact/behaviours';
+import { buildWoodenBench, createSeat, type SeatSpec } from '../../player/Seat';
 import { disposeObject3D } from '../../render/dispose';
 import { PieceCollector, ownedMesh } from '../../render/meshUtil';
 import type { RoomBuild } from '../RoomBuild';
@@ -102,6 +104,8 @@ function createFlameMesh(): { mesh: THREE.Mesh; uniforms: { uTime: { value: numb
 export interface HallDoorHandle {
   isOpen(): boolean;
   worldReady(): boolean;
+  sit?: (seat: SeatSpec) => void;
+  isSitting?: () => boolean;
 }
 
 const DEFAULT_DOOR_HANDLE: HallDoorHandle = {
@@ -289,9 +293,10 @@ export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_
     }
     const base = FIRE.intensityPerLevel[fireLevel];
     const flicker = 1 + 0.06 * Math.sin(elapsed * 11.3) + 0.04 * Math.sin(elapsed * 19.7);
-    fireLight.intensity = base * flicker;
+    const breathGlow = currentBreath.active > 0 ? 1 + currentBreath.active * 0.16 * (currentBreath.value - 0.5) : 1;
+    fireLight.intensity = base * flicker * breathGlow;
     flame.uniforms.uTime.value = elapsed;
-    flame.uniforms.uScale.value = 0.65 + fireLevel * 0.35;
+    flame.uniforms.uScale.value = (0.65 + fireLevel * 0.35) * (currentBreath.active > 0 ? 1 + currentBreath.active * 0.1 * (currentBreath.value - 0.5) : 1);
   });
 
   // ============================================================================
@@ -534,6 +539,38 @@ export function createHall(_layout: Layout, door: HallDoorHandle = DEFAULT_DOOR_
     clockSwing.update(dt);
     pendulumPivot.rotation.x = clockSwing.angle;
   });
+
+  // ============================================================================
+  // 9. INTERACTABLE 10: HEARTH BENCH (SIT BY THE FIREPLACE, W4)
+  // ============================================================================
+  const hearthBench = buildWoodenBench({
+    name: 'hall-hearth-bench',
+    x: -4.2,
+    y: 0,
+    z: 1.0,
+    yaw: Math.PI / 2,
+    length: 1.35,
+    depth: 0.42,
+    seatHeight: 0.44,
+    backrest: false,
+    woodColor: WOOD,
+    legColor: DARK_WOOD,
+    outlineColor: 0x3b2618,
+  });
+  group.add(hearthBench.mesh);
+  colliders.push(hearthBench.collider);
+  interactables.push(
+    createSeat({
+      id: 'hall-hearth',
+      object: hearthBench.mesh,
+      seatPos: new THREE.Vector3(-4.2, 0.44, 1.0),
+      yaw: Math.PI / 2, // faces -X toward the warm fireplace
+      pitch: -0.05,
+      standPos: new THREE.Vector3(-3.3, 0, 1.0),
+      onSit: door.sit,
+      isSitting: door.isSitting,
+    }),
+  );
 
   return {
     group,

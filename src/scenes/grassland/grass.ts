@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GRASS } from '../../config';
 import { hash2, mulberry32 } from '../../core/random';
+import { GLOBAL_GUST_SCALE, GLOBAL_GUST_SPEED, GLOBAL_WIND_DIR, windUniforms } from '../../core/WindField';
 import { createPaintedMaterial } from '../../render/painted';
 import type { HeightFn } from './terrain';
 
@@ -21,9 +22,9 @@ const BASE_SINK = 0.03;
 const ROOT_COLOR = 0x2f5e24;
 const TIP_COLOR = 0xa3c45a;
 /** Wind blows toward +X with a slight +Z drift; gusts roll along +X. */
-export const WIND_DIR = new THREE.Vector2(1, 0.3).normalize();
-export const GUST_SPEED = 6;
-export const GUST_SCALE = 1 / 22;
+export const WIND_DIR = GLOBAL_WIND_DIR;
+export const GUST_SPEED = GLOBAL_GUST_SPEED;
+export const GUST_SCALE = GLOBAL_GUST_SCALE;
 
 /** Keys "i,j" of chunks (cells [i*size, (i+1)*size) x [j*size, (j+1)*size)) whose centre is within radius of (px, pz). */
 export function chunksInRadius(px: number, pz: number, radius: number, chunkSize: number): string[] {
@@ -118,6 +119,7 @@ uniform float uTime;
 uniform vec2 uWindDir;
 uniform float uGustSpeed;
 uniform float uGustScale;
+uniform float uMacroGust;
 float grassHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float grassNoise( vec2 p ) {
   vec2 i = floor( p );
@@ -126,12 +128,16 @@ float grassNoise( vec2 p ) {
   return mix( mix( grassHash( i ), grassHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( grassHash( i + vec2( 0.0, 1.0 ) ), grassHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+float windGustAt( vec3 base ) {
+  vec2 gp = ( base.xz - vec2( uTime * uGustSpeed, 0.0 ) ) * uGustScale;
+  float local = smoothstep( 0.35, 0.8, 0.65 * grassNoise( gp ) + 0.35 * grassNoise( gp * 2.3 + 5.0 ) );
+  return clamp( local * ( 0.65 + 0.55 * uMacroGust ) + uMacroGust * 0.2, 0.0, 1.0 );
+}
 float windBend( vec3 base ) {
   float sway = 0.6 * sin( uTime * 1.8 + base.x * 0.35 + base.z * 0.2 )
              + 0.4 * sin( uTime * 3.1 + base.x * 0.13 - base.z * 0.47 );
-  vec2 gp = ( base.xz - vec2( uTime * uGustSpeed, 0.0 ) ) * uGustScale;
-  float gust = smoothstep( 0.35, 0.8, 0.65 * grassNoise( gp ) + 0.35 * grassNoise( gp * 2.3 + 5.0 ) );
-  return 0.1 + 0.1 * sway + 0.45 * gust;
+  float gust = windGustAt( base );
+  return 0.08 + 0.1 * sway + 0.48 * gust;
 }
 `;
 
@@ -141,6 +147,7 @@ uniform vec2 uPlayer;
 uniform float uFadeStart;
 uniform float uFadeEnd;
 varying float vBladeT;
+varying float vGustWave;
 ${WIND_GLSL}
 `;
 
@@ -149,12 +156,14 @@ ${WIND_GLSL}
 const VERT_BEGIN = /* glsl */ `
 vec3 transformed = vec3( position );
 vBladeT = position.y;
+vGustWave = 0.0;
 #ifdef USE_INSTANCING
 {
   vec3 base = instanceMatrix[ 3 ].xyz;
   mat3 im = mat3( instanceMatrix );
   float bladeH = length( im[ 1 ] );
   // Tip offset per metre of blade; the bend grows with the square of the height along the blade.
+  vGustWave = windGustAt( base );
   float bend = windBend( base );
   vec2 d = uWindDir * bend * bladeH * position.y * position.y;
   // Drop the tip as it leans so the blade keeps roughly its length.
@@ -170,11 +179,14 @@ const FRAG_PARS = /* glsl */ `
 uniform vec3 uRootColor;
 uniform vec3 uTipColor;
 varying float vBladeT;
+varying float vGustWave;
 `;
 
 const FRAG_COLOR = /* glsl */ `
 #include <color_fragment>
-diffuseColor.rgb *= mix( uRootColor, uTipColor, vBladeT );
+// V6: gusts sweep golden sunlight across the bent grass tips.
+vec3 waveTip = mix( uTipColor, vec3( 0.86, 0.78, 0.39 ), vGustWave * 0.42 );
+diffuseColor.rgb *= mix( uRootColor, waveTip, vBladeT );
 `;
 
 // Double-sided blades keep their up-facing normal on both faces instead of flipping it.
@@ -233,6 +245,7 @@ export function createGrassField(opts: { heightAt: HeightFn; seed: number }): Gr
     uWindDir: { value: WIND_DIR },
     uGustSpeed: { value: GUST_SPEED },
     uGustScale: { value: GUST_SCALE },
+    uMacroGust: windUniforms.uMacroGust,
     uRootColor: { value: new THREE.Color(ROOT_COLOR) },
     uTipColor: { value: new THREE.Color(TIP_COLOR) },
   };
