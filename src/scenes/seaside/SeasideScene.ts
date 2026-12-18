@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { SEASIDE } from '../../config';
 import type { SceneContext } from '../../core/GameScene';
+import { activeComfort } from '../../core/settings';
+import { seasonalize } from '../../render/seasonalPainted';
+import { createSeasonDrift } from '../grassland/seasonDrift';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createClouds } from '../grassland/clouds';
 import { HORIZON_COLOR, createSky } from '../grassland/sky';
 import { WORLD_DIAL } from '../interior/magicDoorState';
 import { WorldScene } from '../world/WorldScene';
+import { createWorldSeason } from '../world/worldSeason';
 import { createSunbathingCat } from '../world/creatures';
 import { ReleaseRitualSystem } from '../world/releaseRitual';
 import { addHeightfield } from '../world/terrain';
@@ -22,6 +26,7 @@ import {
   disableFrustumCulling,
   populateSeasideColliders,
 } from './town';
+import { SEASIDE_SEASON, SEASIDE_SURFACE } from './season';
 import { createSeasideAmbience } from './sound';
 
 /** Low-west warm afternoon sun direction for the seaside town. */
@@ -51,6 +56,10 @@ export class SeasideScene extends WorldScene {
     this.ambience = (kit) => createSeasideAmbience(kit);
     this.ground = () => null;
     this.stillTarget = new THREE.Vector3(0, 2.2, -16);
+    // L6: the town's own season (golden headlands in autumn, snow on the roofs in winter), by the calendar.
+    const season = createWorldSeason(SEASIDE_SURFACE, SEASIDE_SEASON);
+    const su = season.uniforms;
+    const look = season.look;
     await ctx.yieldFrame();
 
     // Stage 2: Sky, clouds, fog, and warm afternoon lighting (V1: gently warms toward golden sunset over time)
@@ -79,14 +88,15 @@ export class SeasideScene extends WorldScene {
     this.onUpdate((frame) => {
       // Gentle 12-minute oscillation between sunny afternoon and golden coastal sunset.
       const golden = 0.5 - 0.5 * Math.cos((frame.elapsed * Math.PI * 2) / 720);
-      curHorizon.copy(horizonBase).lerp(horizonSunset, golden * 0.72);
-      curZenith.copy(zenithBase).lerp(zenithSunset, golden * 0.65);
+      season.refresh();
+      curHorizon.copy(horizonBase).lerp(horizonSunset, golden * 0.72).multiply(look.horizon);
+      curZenith.copy(zenithBase).lerp(zenithSunset, golden * 0.65).multiply(look.zenith);
       (this.scene.background as THREE.Color).copy(curHorizon);
       fog.color.copy(curHorizon);
       (sky.uniforms.uHorizon.value as THREE.Color).copy(curHorizon);
       (sky.uniforms.uZenith.value as THREE.Color).copy(curZenith);
-      keyLight.color.copy(sunBase).lerp(sunSunset, golden * 0.75);
-      keyLight.intensity = 3.6 - golden * 0.65;
+      keyLight.color.copy(sunBase).lerp(sunSunset, golden * 0.75).multiply(look.sun);
+      keyLight.intensity = (3.6 - golden * 0.65) * look.sunIntensity;
       curCloudTint.copy(whiteTint).lerp(sunsetCloudTint, golden * 0.7);
       clouds.setTint(curCloudTint);
       sky.update(frame.elapsed);
@@ -96,23 +106,23 @@ export class SeasideScene extends WorldScene {
     await ctx.yieldFrame();
 
     // Stage 3: Coastal terrain
-    this.scene.add(buildSeasideTerrain(layout));
+    this.scene.add(seasonalize(buildSeasideTerrain(layout), 'ground', su));
     await ctx.yieldFrame();
 
     // Stage 4: Stone quay & pier
-    this.scene.add(buildSeasideQuayAndPier(layout));
+    this.scene.add(seasonalize(buildSeasideQuayAndPier(layout), 'snowcap', su));
     await ctx.yieldFrame();
 
     // Stage 5: Colourful houses (3 street-segment meshes, yielding between each)
-    this.scene.add(buildSeasideHouseGroup(layout, 'north'));
+    this.scene.add(seasonalize(buildSeasideHouseGroup(layout, 'north'), 'snowcap', su));
     await ctx.yieldFrame();
-    this.scene.add(buildSeasideHouseGroup(layout, 'west'));
+    this.scene.add(seasonalize(buildSeasideHouseGroup(layout, 'west'), 'snowcap', su));
     await ctx.yieldFrame();
-    this.scene.add(buildSeasideHouseGroup(layout, 'east'));
+    this.scene.add(seasonalize(buildSeasideHouseGroup(layout, 'east'), 'snowcap', su));
     await ctx.yieldFrame();
 
     // Stage 6: Distant vista (lighthouse + islands)
-    this.scene.add(buildSeasideVista(layout, SEASIDE.seed));
+    this.scene.add(seasonalize(buildSeasideVista(layout, SEASIDE.seed), 'evergreen', su));
     await ctx.yieldFrame();
 
     // Stage 7: Animated sea plane
@@ -138,7 +148,18 @@ export class SeasideScene extends WorldScene {
     await ctx.yieldFrame();
 
     // Stage 11: Static harbour clutter
-    this.scene.add(buildSeasideClutter(layout));
+    this.scene.add(seasonalize(buildSeasideClutter(layout), 'snowcap', su));
+    const drift = createSeasonDrift(SEASIDE.seed, { name: 'seaside-season-drift' });
+    this.scene.add(drift.points);
+    this.onUpdate((frame) => {
+      drift.update(
+        frame.elapsed,
+        frame.camera.position,
+        { petals: look.petals, leaves: look.leaves, snow: look.snow },
+        { wind: frame.wind?.macro ?? 0.5, light: 0.95, reducedMotion: activeComfort.reducedMotion },
+      );
+    });
+    this.onDispose(() => drift.dispose());
     await ctx.yieldFrame();
 
     // Stage 12: Interactive props, sea-facing bench seat and seagulls + L2 sunbathing cat + H2 paper boat release

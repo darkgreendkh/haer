@@ -109,7 +109,8 @@ test('stays within the draw-call and triangle budget with one shadow-casting lig
   scene.scene.traverse((o) => {
     if ((o as THREE.Points).isPoints) points++;
   });
-  expect(points).toBe(2);
+  // Fireflies, motes, and the season drift (L6).
+  expect(points).toBe(3);
   expect(shadowLights).toBe(1);
   expect(drawCalls + points).toBeLessThanOrEqual(STARLAKE.maxDrawCalls);
   expect(triangles).toBeLessThanOrEqual(STARLAKE.maxTriangles);

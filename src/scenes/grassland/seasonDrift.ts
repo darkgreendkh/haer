@@ -24,6 +24,9 @@ varying float vAlpha;
 varying float vKind; // 0 petal, 1 leaf, 2 snow
 varying float vSpin;
 varying float vTone;
+#if SHELTERS > 0
+uniform vec3 uShelters[ SHELTERS * 2 ];
+#endif
 void main() {
   float petal = uAmount.x;
   float leaf = uAmount.y;
@@ -54,6 +57,11 @@ void main() {
   vec3 rel = ( world - origin ) / box;
   vec3 edge = smoothstep( vec3( 0.0 ), vec3( 0.12 ), rel ) * smoothstep( vec3( 1.0 ), vec3( 0.88 ), rel );
   vAlpha = edge.x * edge.y * edge.z;
+  #if SHELTERS > 0
+  for ( int i = 0; i < SHELTERS; i++ ) {
+    if ( all( greaterThanEqual( world, uShelters[ i * 2 ] ) ) && all( lessThanEqual( world, uShelters[ i * 2 + 1 ] ) ) ) vAlpha = 0.0;
+  }
+  #endif
   vSpin = t * ( 1.2 + aSeed.y * 2.0 ) + phase;
   vec4 mv = viewMatrix * vec4( world, 1.0 );
   gl_Position = projectionMatrix * mv;
@@ -101,9 +109,9 @@ void main() {
 /**
  * L6: what drifts down through the air around you: blossom petals in spring, turning leaves in autumn, light snow
  * in winter. One Points draw call in a box that follows the camera (like the sunshower's rain); invisible and
- * free when nothing is falling.
+ * free when nothing is falling. Nothing drifts inside `shelters` (a greenhouse, a hut).
  */
-export function createSeasonDrift(seed: number): {
+export function createSeasonDrift(seed: number, opts: { name?: string; shelters?: readonly THREE.Box3[] } = {}): {
   points: THREE.Points;
   update(elapsed: number, camera: THREE.Vector3, amounts: DriftAmounts, opts: { wind: number; light: number; reducedMotion: boolean }): void;
   dispose(): void;
@@ -129,7 +137,12 @@ export function createSeasonDrift(seed: number): {
     uScale: { value: 800 },
     uLight: { value: 1 },
   };
+  const shelters = opts.shelters ?? [];
+  const shelterUniform: THREE.Vector3[] = [];
+  for (const b of shelters) shelterUniform.push(b.min.clone(), b.max.clone());
+  if (shelters.length > 0) Object.assign(uniforms, { uShelters: { value: shelterUniform } });
   const mat = new THREE.ShaderMaterial({
+    defines: { SHELTERS: shelters.length },
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms,
@@ -137,7 +150,7 @@ export function createSeasonDrift(seed: number): {
     depthWrite: false,
   });
   const points = new THREE.Points(geo, mat);
-  points.name = 'grassland-season-drift';
+  points.name = opts.name ?? 'grassland-season-drift';
   points.frustumCulled = false;
   points.renderOrder = 2;
   points.visible = false;

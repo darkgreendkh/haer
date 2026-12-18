@@ -94,12 +94,12 @@ export function seasonLabel(pref: SeasonPreference, date: Date = new Date()): st
 // Colours are hex (sRGB) and become linear THREE.Colors; multipliers are plain linear factors.
 // ---------------------------------------------------------------------------------------------------------------
 
-interface SeasonProfile {
-  grassRoot: number;
-  grassTip: number;
-  grassWave: number;
-  grassWaveAmount: number;
-  grassHeight: number;
+/**
+ * What a season does to painted surfaces (ground, foliage, flowers, snow). The grassland and each small world keep
+ * their own table of these and their own uniform set (createSeasonSurfaceUniforms), so a garden's autumn need not
+ * be the meadow's.
+ */
+export interface SurfaceSeasonProfile {
   /** Multiplier on the terrain's painted colours. */
   groundMul: [number, number, number];
   /** Colour the bare ground turns toward (straw in winter, gold in autumn) and how far. */
@@ -118,6 +118,14 @@ interface SeasonProfile {
   petalMix: number;
   stemTint: number;
   stemMix: number;
+}
+
+interface SeasonProfile extends SurfaceSeasonProfile {
+  grassRoot: number;
+  grassTip: number;
+  grassWave: number;
+  grassWaveAmount: number;
+  grassHeight: number;
   horizonMul: [number, number, number];
   zenithMul: [number, number, number];
   sunColorMul: [number, number, number];
@@ -158,7 +166,7 @@ const PROFILES: Record<SeasonName, SeasonProfile> = {
     grassRoot: 0x5d5a26, grassTip: 0xd8b35a, grassWave: 0xf4d27a, grassWaveAmount: 0.62, grassHeight: 0.95,
     groundMul: [1, 1, 1], groundTint: 0xa08a3c, groundTintMix: 0.72, snowCover: 0,
     foliageMul: [1, 1, 1], foliageMix: 0, autumnLeaves: 0.88, blossom: 0,
-    flowerDensity: 0.28, petalTint: 0x8a6a3a, petalMix: 0.9, stemTint: 0x8a7a3e, stemMix: 0.6,
+    flowerDensity: 0.28, petalTint: 0xc29a5c, petalMix: 0.88, stemTint: 0x8a7a3e, stemMix: 0.6,
     horizonMul: [1.04, 0.99, 0.94], zenithMul: [1.0, 0.98, 0.97], sunColorMul: [1.04, 0.98, 0.9], sunIntensityMul: 0.96,
     cirrusMul: 1.15, mountainTint: 0x8c6c56, mountainMix: 0.28,
     butterflies: 0.12, geese: 1, skyBirds: 0, showers: 0.35, petalFall: 0, leafFall: 0.5, snowFall: 0,
@@ -194,40 +202,54 @@ export interface SeasonLook {
   snowFall: number;
 }
 
-/** Shared uniforms: grass, flowers, terrain, trees and rocks reference these objects directly. */
-export const seasonUniforms = {
-  uGrassRoot: { value: new THREE.Color(PROFILES.summer.grassRoot) },
-  uGrassTip: { value: new THREE.Color(PROFILES.summer.grassTip) },
-  uGrassWave: { value: new THREE.Color(PROFILES.summer.grassWave) },
-  uGrassWaveAmount: { value: PROFILES.summer.grassWaveAmount },
-  uGrassHeight: { value: 1 },
-  uGroundMul: { value: new THREE.Color(1, 1, 1) },
-  uGroundTint: { value: new THREE.Color(0x4f8939) },
-  uGroundTintMix: { value: 0 },
-  uSnowCover: { value: 0 },
-  uFoliageMul: { value: new THREE.Color(1, 1, 1) },
-  uFoliageMix: { value: 0 },
-  uAutumnLeaves: { value: 0 },
-  uBlossom: { value: 0 },
-  uFlowerDensity: { value: 1 },
-  uPetalTint: { value: new THREE.Color(1, 1, 1) },
-  uPetalMix: { value: 0 },
-  uStemTint: { value: new THREE.Color(PROFILES.summer.stemTint) },
-  uStemMix: { value: 0 },
-};
+/** One uniform set for seasonal surfaces (see seasonalPainted.ts, flowers.ts); fresh objects each call. */
+export function createSeasonSurfaceUniforms() {
+  return {
+    uGrassRoot: { value: new THREE.Color(PROFILES.summer.grassRoot) },
+    uGrassTip: { value: new THREE.Color(PROFILES.summer.grassTip) },
+    uGrassWave: { value: new THREE.Color(PROFILES.summer.grassWave) },
+    uGrassWaveAmount: { value: PROFILES.summer.grassWaveAmount },
+    uGrassHeight: { value: 1 },
+    uGroundMul: { value: new THREE.Color(1, 1, 1) },
+    uGroundTint: { value: new THREE.Color(0x4f8939) },
+    uGroundTintMix: { value: 0 },
+    /** 1: only green ground takes the season's tint (paths, sand and stone keep their colour); 0: all of it. */
+    uGroundGreenOnly: { value: 0 },
+    /** Horizontal distance (start, end) over which the terrain's rim keeps its painted colour; far away = no rim. */
+    uSeasonRim: { value: new THREE.Vector2(1e5, 1e5 + 1) },
+    uSnowCover: { value: 0 },
+    uFoliageMul: { value: new THREE.Color(1, 1, 1) },
+    uFoliageMix: { value: 0 },
+    uAutumnLeaves: { value: 0 },
+    uBlossom: { value: 0 },
+    uFlowerDensity: { value: 1 },
+    uPetalTint: { value: new THREE.Color(1, 1, 1) },
+    uPetalMix: { value: 0 },
+    uStemTint: { value: new THREE.Color(PROFILES.summer.stemTint) },
+    uStemMix: { value: 0 },
+  };
+}
+export type SeasonSurfaceUniforms = ReturnType<typeof createSeasonSurfaceUniforms>;
 
-function blendNum(w: SeasonWeights, pick: (p: SeasonProfile) => number): number {
+/** The grassland's set: grass, flowers, terrain, trees and rocks reference these objects directly. */
+export const seasonUniforms: SeasonSurfaceUniforms = createSeasonSurfaceUniforms();
+// The meadow's outer rim is painted as atmospheric distance.
+seasonUniforms.uSeasonRim.value.set(190, 355);
+
+type Table<P> = Record<SeasonName, P>;
+
+function blendNumOf<P>(table: Table<P>, w: SeasonWeights, pick: (p: P) => number): number {
   let v = 0;
-  for (const s of SEASONS) v += w[s] * pick(PROFILES[s]);
+  for (const s of SEASONS) v += w[s] * pick(table[s]);
   return v;
 }
 
 const tmpColor = new THREE.Color();
-function blendHex(out: THREE.Color, w: SeasonWeights, pick: (p: SeasonProfile) => number): THREE.Color {
+function blendHexOf<P>(table: Table<P>, out: THREE.Color, w: SeasonWeights, pick: (p: P) => number): THREE.Color {
   out.setRGB(0, 0, 0);
   for (const s of SEASONS) {
     if (w[s] <= 0) continue;
-    tmpColor.setHex(pick(PROFILES[s]));
+    tmpColor.setHex(pick(table[s]));
     out.r += tmpColor.r * w[s];
     out.g += tmpColor.g * w[s];
     out.b += tmpColor.b * w[s];
@@ -235,15 +257,67 @@ function blendHex(out: THREE.Color, w: SeasonWeights, pick: (p: SeasonProfile) =
   return out;
 }
 
-function blendTriple(out: THREE.Color, w: SeasonWeights, pick: (p: SeasonProfile) => [number, number, number]): THREE.Color {
+function blendTripleOf<P>(table: Table<P>, out: THREE.Color, w: SeasonWeights, pick: (p: P) => readonly [number, number, number]): THREE.Color {
   out.setRGB(0, 0, 0);
   for (const s of SEASONS) {
-    const [r, g, b] = pick(PROFILES[s]);
+    const [r, g, b] = pick(table[s]);
     out.r += r * w[s];
     out.g += g * w[s];
     out.b += b * w[s];
   }
   return out;
+}
+
+const blendNum = (w: SeasonWeights, pick: (p: SeasonProfile) => number) => blendNumOf(PROFILES, w, pick);
+const blendHex = (out: THREE.Color, w: SeasonWeights, pick: (p: SeasonProfile) => number) => blendHexOf(PROFILES, out, w, pick);
+const blendTriple = (out: THREE.Color, w: SeasonWeights, pick: (p: SeasonProfile) => [number, number, number]) =>
+  blendTripleOf(PROFILES, out, w, pick);
+
+/** Blends a surface table by `w` into a uniform set (createSeasonSurfaceUniforms). */
+export function writeSurfaceSeason(u: SeasonSurfaceUniforms, table: Table<SurfaceSeasonProfile>, w: SeasonWeights): void {
+  blendTripleOf(table, u.uGroundMul.value, w, (p) => p.groundMul);
+  blendHexOf(table, u.uGroundTint.value, w, (p) => p.groundTint);
+  u.uGroundTintMix.value = blendNumOf(table, w, (p) => p.groundTintMix);
+  u.uSnowCover.value = blendNumOf(table, w, (p) => p.snowCover);
+  blendTripleOf(table, u.uFoliageMul.value, w, (p) => p.foliageMul);
+  u.uFoliageMix.value = blendNumOf(table, w, (p) => p.foliageMix);
+  u.uAutumnLeaves.value = blendNumOf(table, w, (p) => p.autumnLeaves);
+  u.uBlossom.value = blendNumOf(table, w, (p) => p.blossom);
+  u.uFlowerDensity.value = blendNumOf(table, w, (p) => p.flowerDensity);
+  blendHexOf(table, u.uPetalTint.value, w, (p) => p.petalTint);
+  u.uPetalMix.value = blendNumOf(table, w, (p) => p.petalMix);
+  blendHexOf(table, u.uStemTint.value, w, (p) => p.stemTint);
+  u.uStemMix.value = blendNumOf(table, w, (p) => p.stemMix);
+}
+
+/** A per-season value a world blends for itself: a number, or a linear RGB triple (a colour or a multiplier). */
+export type SeasonValue = number | readonly [number, number, number];
+export type SeasonLookOf<T extends Record<string, SeasonValue>> = { [K in keyof T]: T[K] extends number ? number : THREE.Color };
+
+/** A linear RGB multiplier, for SeasonValue tables. */
+export function rgb(r: number, g: number, b: number): readonly [number, number, number] {
+  return [r, g, b];
+}
+
+/** Linear RGB triple of an sRGB hex colour, for SeasonValue tables. */
+export function hexRGB(hex: number): [number, number, number] {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+}
+
+/** Blends a world's own season table by `w` into `out` (numbers stay numbers, triples become THREE.Colors). */
+export function blendSeasonTable<T extends Record<string, SeasonValue>>(table: Table<T>, w: SeasonWeights, out?: SeasonLookOf<T>): SeasonLookOf<T> {
+  const res = (out ?? {}) as Record<string, number | THREE.Color>;
+  for (const key of Object.keys(table.summer)) {
+    const sample = table.summer[key];
+    if (typeof sample === 'number') {
+      res[key] = blendNumOf(table, w, (p) => p[key] as number);
+    } else {
+      const c = (res[key] as THREE.Color | undefined) ?? new THREE.Color();
+      res[key] = blendTripleOf(table, c, w, (p) => p[key] as readonly [number, number, number]);
+    }
+  }
+  return res as SeasonLookOf<T>;
 }
 
 function normalise(w: SeasonWeights): SeasonWeights {
@@ -276,15 +350,23 @@ const look: SeasonLook = {
   snowFall: 0,
 };
 
+let version = 0;
+
 /** The season currently applied (summer until applySeason runs). */
 export function currentSeason(): Readonly<SeasonLook> {
   return look;
+}
+
+/** Bumped by every applySeason, so a world can re-blend its own tables only when the season moved. */
+export function seasonVersion(): number {
+  return version;
 }
 
 /** Blends the four profiles by `weights` into the shared uniforms and the frame-read look. */
 export function applySeason(weights: SeasonWeights): Readonly<SeasonLook> {
   const w = normalise(weights);
   const u = seasonUniforms;
+  version++;
   look.weights = w;
   look.dominant = dominantSeason(w);
   blendHex(u.uGrassRoot.value, w, (p) => p.grassRoot);
@@ -292,19 +374,7 @@ export function applySeason(weights: SeasonWeights): Readonly<SeasonLook> {
   blendHex(u.uGrassWave.value, w, (p) => p.grassWave);
   u.uGrassWaveAmount.value = blendNum(w, (p) => p.grassWaveAmount);
   u.uGrassHeight.value = blendNum(w, (p) => p.grassHeight);
-  blendTriple(u.uGroundMul.value, w, (p) => p.groundMul);
-  blendHex(u.uGroundTint.value, w, (p) => p.groundTint);
-  u.uGroundTintMix.value = blendNum(w, (p) => p.groundTintMix);
-  u.uSnowCover.value = blendNum(w, (p) => p.snowCover);
-  blendTriple(u.uFoliageMul.value, w, (p) => p.foliageMul);
-  u.uFoliageMix.value = blendNum(w, (p) => p.foliageMix);
-  u.uAutumnLeaves.value = blendNum(w, (p) => p.autumnLeaves);
-  u.uBlossom.value = blendNum(w, (p) => p.blossom);
-  u.uFlowerDensity.value = blendNum(w, (p) => p.flowerDensity);
-  blendHex(u.uPetalTint.value, w, (p) => p.petalTint);
-  u.uPetalMix.value = blendNum(w, (p) => p.petalMix);
-  blendHex(u.uStemTint.value, w, (p) => p.stemTint);
-  u.uStemMix.value = blendNum(w, (p) => p.stemMix);
+  writeSurfaceSeason(u, PROFILES, w);
 
   blendTriple(look.horizonMul, w, (p) => p.horizonMul);
   blendTriple(look.zenithMul, w, (p) => p.zenithMul);
@@ -324,7 +394,7 @@ export function applySeason(weights: SeasonWeights): Readonly<SeasonLook> {
 }
 
 /**
- * GLSL shared by the terrain, grass, flowers, trees and rocks: the same patchy snow mask everywhere, so a blade
+ * GLSL shared by every seasonal surface (terrain, grass, flowers, trees, rocks, roofs): the same patchy snow mask everywhere, so a blade
  * shrinks exactly where the ground under it is white. Needs `uniform float uSnowCover` (declared here).
  */
 export const SEASON_SNOW_GLSL = /* glsl */ `

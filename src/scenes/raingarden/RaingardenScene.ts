@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { RAINGARDEN } from '../../config';
 import type { SceneContext } from '../../core/GameScene';
+import { activeComfort } from '../../core/settings';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
+import { seasonalize } from '../../render/seasonalPainted';
+import { createSeasonDrift } from '../grassland/seasonDrift';
 import { createSky } from '../grassland/sky';
 import { WORLD_DIAL } from '../interior/magicDoorState';
 import { createShelteredBird } from '../world/creatures';
 import { RippleRings } from '../world/ripples';
 import { WorldScene } from '../world/WorldScene';
+import { createWorldSeason } from '../world/worldSeason';
 import { addHeightfield } from '../world/terrain';
 import {
   TERRAIN_SAMPLES,
@@ -26,6 +30,7 @@ import { buildGreenhousePlants, createGreenhouse } from './greenhouse';
 import { FOG_FAR, FOG_NEAR, GRAVEL_HALF_WIDTH, createRaingardenLayout } from './layout';
 import { buildRaingardenClutter, createRaingardenProps } from './props';
 import { createRain } from './rain';
+import { RAINGARDEN_SEASON, RAINGARDEN_SURFACE } from './season';
 import { createRaingardenAmbience } from './sound';
 import { FOG_COLOR, createGardenWater, createSplashes } from './water';
 
@@ -51,13 +56,19 @@ export class RaingardenScene extends WorldScene {
       return layout.gravelDistance(p.x, p.z) <= GRAVEL_HALF_WIDTH ? 'gravel' : 'grass';
     };
     this.stillTarget = new THREE.Vector3(0, 2.2, 0);
+    // L6: the garden's own season (blossom, turning trees, sleet and wet snow), following the calendar.
+    const season = createWorldSeason(RAINGARDEN_SURFACE, RAINGARDEN_SEASON);
+    const su = season.uniforms;
     await ctx.yieldFrame();
 
     // Stage 2: overcast sky, grey-green fog, soft light
-    this.scene.background = FOG_COLOR.clone();
-    this.scene.fog = new THREE.Fog(FOG_COLOR.clone(), FOG_NEAR, FOG_FAR);
-    this.scene.add(new THREE.HemisphereLight(0xb9c6d2, 0x55654a, 1.0));
-    this.addKeyLight({ color: 0xdfe6ee, intensity: 1.6, direction: KEY_DIR });
+    const background = FOG_COLOR.clone();
+    const fog = new THREE.Fog(FOG_COLOR.clone(), FOG_NEAR, FOG_FAR);
+    this.scene.background = background;
+    this.scene.fog = fog;
+    const hemi = new THREE.HemisphereLight(0xb9c6d2, 0x55654a, 1.0);
+    this.scene.add(hemi);
+    const key = this.addKeyLight({ color: 0xdfe6ee, intensity: 1.6, direction: KEY_DIR });
     const sky = createSky({
       horizon: HORIZON,
       zenith: ZENITH,
@@ -72,39 +83,47 @@ export class RaingardenScene extends WorldScene {
     await ctx.yieldFrame();
 
     // Stage 3: terrain
-    this.scene.add(buildGardenTerrain(layout));
+    this.scene.add(seasonalize(buildGardenTerrain(layout), 'ground', su));
     await ctx.yieldFrame();
 
     // Stage 4: gravel paths, the pond's coping, walls, hedges and the treeline beyond them
-    this.scene.add(buildPathsAndPond(layout), buildWallsAndHedges(layout), buildTreeline(RAINGARDEN.seed));
+    const walls = buildWallsAndHedges(layout);
+    seasonalize(walls.getObjectByName('raingarden-wall')!, 'snowcap', su);
+    seasonalize(walls.getObjectByName('raingarden-hedge')!, 'evergreen', su);
+    const treeline = buildTreeline(RAINGARDEN.seed);
+    this.scene.add(buildPathsAndPond(layout), walls, treeline);
     await ctx.yieldFrame();
 
     // Stage 5: leafy clumps on the hedge
-    this.scene.add(buildHedgeTufts(layout));
+    this.scene.add(seasonalize(buildHedgeTufts(layout), 'evergreen', su));
     await ctx.yieldFrame();
 
     // Stage 6: flowers in the beds, the borders along the paths and the drifts on the lawns
-    const beds = buildFlowerBeds(layout);
+    const beds = buildFlowerBeds(layout, su);
+    seasonalize(beds.edging, 'snowcap', su);
+    seasonalize(beds.boxEdging, 'evergreen', su);
     this.scene.add(beds.flowers.group, beds.edging, beds.boxEdging);
     this.onUpdate((frame) => beds.flowers.update(frame.elapsed));
     this.onDispose(() => beds.flowers.dispose());
     await ctx.yieldFrame();
 
     // Stage 7: trees
-    this.scene.add(buildTrees(layout));
+    this.scene.add(seasonalize(buildTrees(layout), 'foliage', su));
     await ctx.yieldFrame();
 
-    // Stage 8: flowering shrubs
-    this.scene.add(buildShrubs(layout));
+    // Stage 8: flowering shrubs (their blossoms are spring and summer's only)
+    const shrubs = seasonalize(buildShrubs(layout), 'foliage', su);
+    const shrubBlossoms = shrubs.getObjectByName('raingarden-blossoms');
+    this.scene.add(shrubs);
     await ctx.yieldFrame();
 
     // Stage 9: the rose arch
-    this.scene.add(buildRoseArch(layout));
+    this.scene.add(seasonalize(buildRoseArch(layout), 'foliage', su));
     await ctx.yieldFrame();
 
     // Stage 10: the shed
     const shed = buildShed(layout);
-    this.scene.add(shed.group);
+    this.scene.add(seasonalize(shed.group, 'snowcap', su));
     await ctx.yieldFrame();
 
     // Stage 11: the greenhouse and its door
@@ -152,7 +171,7 @@ export class RaingardenScene extends WorldScene {
 
     // Stage 15: clutter that does nothing (bench, boots, umbrella, watering can, wheelbarrow, pots) + sheltered songbird (L2)
     const clutter = buildRaingardenClutter(layout);
-    this.scene.add(clutter.mesh);
+    this.scene.add(seasonalize(clutter.mesh, 'snowcap', su));
     this.addColliders(clutter.colliders);
     const zFront = layout.shed.center[2] + layout.shed.size[2] / 2;
     const birdX = layout.returnDoor.position[0] + 2.35;
@@ -164,9 +183,37 @@ export class RaingardenScene extends WorldScene {
 
     // Stage 16: rain, kept out of the greenhouse (stepped boxes following its gable)
     const rain = createRain(layout.greenhouse.shelters);
-    this.scene.add(rain.mesh);
-    this.onUpdate((frame) => rain.update(frame.elapsed, frame.camera.position));
-    this.onDispose(() => rain.dispose());
+    // L6: petals, turning leaves or wet flakes drifting with the rain (never inside the greenhouse).
+    const drift = createSeasonDrift(RAINGARDEN.seed, { name: 'raingarden-season-drift', shelters: layout.greenhouse.shelters });
+    this.scene.add(rain.mesh, drift.points);
+    const look = season.look;
+    const baseHemiSky = hemi.color.clone();
+    const baseKey = key.intensity;
+    const baseHorizon = HORIZON.clone();
+    const baseZenith = ZENITH.clone();
+    this.onUpdate((frame) => {
+      if (season.refresh()) {
+        background.copy(FOG_COLOR).multiply(look.sky);
+        fog.color.copy(background);
+        (sky.uniforms.uHorizon.value as THREE.Color).copy(baseHorizon).multiply(look.sky);
+        (sky.uniforms.uZenith.value as THREE.Color).copy(baseZenith).multiply(look.sky);
+        hemi.color.copy(baseHemiSky).multiply(look.sky);
+        key.intensity = baseKey * look.light;
+        (treeline.material as THREE.MeshBasicMaterial).color.copy(look.treeline);
+        if (shrubBlossoms) shrubBlossoms.visible = look.shrubBloom > 0.5;
+      }
+      rain.update(frame.elapsed, frame.camera.position, look.rain);
+      drift.update(
+        frame.elapsed,
+        frame.camera.position,
+        { petals: look.petals, leaves: look.leaves, snow: look.snow },
+        { wind: frame.wind?.macro ?? 0.5, light: 0.62, reducedMotion: activeComfort.reducedMotion },
+      );
+    });
+    this.onDispose(() => {
+      rain.dispose();
+      drift.dispose();
+    });
     await ctx.yieldFrame();
 
     // Stage 17: physics

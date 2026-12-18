@@ -244,6 +244,7 @@ async function boot(hud: Hud): Promise<void> {
       if (item) sfx.interaction(item, prompt);
       return item !== undefined;
     },
+    __renderer: engine.renderer,
     ...scene.debugHooks?.(player),
   });
 

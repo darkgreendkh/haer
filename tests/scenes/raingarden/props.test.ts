@@ -467,7 +467,7 @@ test('the whole garden stays within budget after adding props', async () => {
   scene.scene.traverse((o) => {
     if ((o as THREE.Points).isPoints) points++;
   });
-  expect(points, 'one Points for the drops and petals').toBe(1);
+  expect(points, 'one Points for the drops and petals, one for the season drift (L6)').toBe(2);
   expect(shadowLights).toBe(1);
   expect(drawCalls + points).toBeLessThanOrEqual(RAINGARDEN.maxDrawCalls);
   expect(triangles).toBeLessThanOrEqual(RAINGARDEN.maxTriangles);

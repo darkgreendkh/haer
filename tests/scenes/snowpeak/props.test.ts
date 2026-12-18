@@ -462,7 +462,7 @@ test('the whole summit stays within budget after adding props', async () => {
   scene.scene.traverse((o) => {
     if ((o as THREE.Points).isPoints) points++;
   });
-  expect(points, 'one Points for the drifting snow, one for the thrown-up snow').toBe(2);
+  expect(points, 'one Points for the drifting snow, one for the thrown-up snow, one for winter flakes (L6)').toBe(3);
   expect(shadowLights).toBe(1);
   expect(drawCalls + points).toBeLessThanOrEqual(SNOWPEAK.maxDrawCalls);
   expect(triangles).toBeLessThanOrEqual(SNOWPEAK.maxTriangles);

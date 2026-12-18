@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PORTAL, RAINGARDEN } from '../../config';
 import { mulberry32 } from '../../core/random';
+import type { SeasonSurfaceUniforms } from '../../core/season';
 import { PieceCollector } from '../../render/meshUtil';
 import { createPaintedMaterial } from '../../render/painted';
 import { createFlowers, type FlowerPatch, type Flowers } from '../grassland/flowers';
@@ -376,14 +377,17 @@ export function buildTreeline(seed: number): THREE.Mesh {
  * the drifts on the lawns, each with its own radius and count. Also a ring of edging stones round each bed and low
  * clipped box edging along the borders' gravel side.
  */
-export function buildFlowerBeds(layout: RaingardenLayout): { flowers: Flowers; edging: THREE.Mesh; boxEdging: THREE.Mesh } {
+export function buildFlowerBeds(
+  layout: RaingardenLayout,
+  season?: SeasonSurfaceUniforms,
+): { flowers: Flowers; edging: THREE.Mesh; boxEdging: THREE.Mesh } {
   const rng = mulberry32(RAINGARDEN.seed + 7);
   const patches: FlowerPatch[] = [
     ...layout.flowerBeds.map((b) => ({ x: b.center[0], z: b.center[1], radius: b.radius - 0.4, count: 110 + Math.floor(rng() * 40) })),
     ...layout.drifts.map((b) => ({ x: b.center[0], z: b.center[1], radius: b.radius, count: Math.round(b.radius * b.radius * 7 + rng() * 10) })),
     ...layout.borders.patches.map((b) => ({ x: b.center[0], z: b.center[1], radius: b.radius, count: 22 + Math.floor(rng() * 10) })),
   ];
-  const flowers = createFlowers(layout.heightAt, patches, RAINGARDEN.seed + 5);
+  const flowers = createFlowers(layout.heightAt, patches, RAINGARDEN.seed + 5, { seasonal: season });
   flowers.group.name = 'raingarden-flowers';
   const stones: Scatter[] = [];
   for (const b of layout.flowerBeds) {

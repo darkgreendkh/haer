@@ -230,6 +230,7 @@ export abstract class WorldScene implements GameScene {
   debugHooks(player: PlayerController): Record<string, unknown> {
     return {
       __player: player,
+      __scene: this.scene,
       __goPlace: (name: string) => {
         const path = this.places[name];
         if (!path || path.length === 0) return null;

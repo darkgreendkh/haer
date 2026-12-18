@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FLOWERS } from '../../config';
 import { mulberry32 } from '../../core/random';
-import { SEASON_SNOW_GLSL, seasonUniforms } from '../../core/season';
+import { SEASON_SNOW_GLSL, seasonUniforms, type SeasonSurfaceUniforms } from '../../core/season';
 import { windUniforms } from '../../core/WindField';
 import { createPaintedMaterial } from '../../render/painted';
 import { liveLightUniforms } from '../../render/timeOfDay';
@@ -69,7 +69,7 @@ float petalBack = pow( max( dot( -flView, uLiveSunDir ), 0.0 ), 3.0 ) * max( uLi
 diffuseColor.rgb += uLiveSunColor * ( petalBack * 0.25 );
 `;
 
-/** L6 seasonal petal / stem tint (grassland only): spring pastels, autumn seed heads, rusty stems. */
+/** L6 seasonal petal / stem tint: spring pastels, autumn seed heads, rusty stems. */
 const SEASON_FRAG_PARS = /* glsl */ `
 uniform vec3 uSeasonTint;
 uniform float uSeasonMix;
@@ -82,15 +82,16 @@ function createFlowerMaterial(
   color: THREE.ColorRepresentation,
   uniforms: Record<string, THREE.IUniform>,
   head = false,
-  seasonal = false,
+  season: SeasonSurfaceUniforms | null = null,
 ): THREE.MeshToonMaterial {
+  const seasonal = season !== null;
   const mat = createPaintedMaterial({ color, side: THREE.DoubleSide });
   const painted = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     painted.call(mat, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
-    if (seasonal) {
-      const u = seasonUniforms;
+    if (season) {
+      const u = season;
       Object.assign(shader.uniforms, {
         uFlowerDensity: u.uFlowerDensity,
         uSnowCover: u.uSnowCover,
@@ -172,9 +173,15 @@ export interface FlowerPatch {
 
 /**
  * Flower patches around the given centres: one InstancedMesh for stems and one for heads, shared by all patches.
- * `seasonal` (the grassland's meadows) lets the L6 season thin, tint and hide them.
+ * `seasonal` lets the L6 season thin, tint and hide them: true reads the grassland's season, or pass a world's own
+ * uniform set (createSeasonSurfaceUniforms).
  */
-export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: number, opts: { seasonal?: boolean } = {}): Flowers {
+export function createFlowers(
+  heightAt: HeightFn,
+  centers: FlowerPatch[],
+  seed: number,
+  opts: { seasonal?: boolean | SeasonSurfaceUniforms } = {},
+): Flowers {
   const rand = mulberry32(seed);
   const uniforms = {
     uTime: { value: 0 },
@@ -188,9 +195,9 @@ export function createFlowers(heightAt: HeightFn, centers: FlowerPatch[], seed: 
   };
   const stemGeo = createStemGeometry();
   const headGeo = createHeadGeometry();
-  const seasonal = opts.seasonal ?? false;
-  const stemMat = createFlowerMaterial(STEM_COLOR, uniforms, false, seasonal);
-  const headMat = createFlowerMaterial(0xffffff, uniforms, true, seasonal);
+  const season = opts.seasonal === true ? seasonUniforms : opts.seasonal || null;
+  const stemMat = createFlowerMaterial(STEM_COLOR, uniforms, false, season);
+  const headMat = createFlowerMaterial(0xffffff, uniforms, true, season);
 
   let max = 0;
   for (const c of centers) max += c.count ?? FLOWERS.perPatchMax;

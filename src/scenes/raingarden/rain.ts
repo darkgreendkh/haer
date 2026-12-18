@@ -86,7 +86,7 @@ void main() {
 /** RAINGARDEN.rainDrops slanted streaks in a RAINGARDEN.rainBox cube wrapped around the camera; one draw call.
  *  Fragments inside any shelter box are discarded. */
 export function createRain(shelters: THREE.Box3[]): { mesh: THREE.Mesh; shelterUniform: THREE.Vector3[];
-  update(elapsed: number, camera: THREE.Vector3): void; dispose(): void } {
+  update(elapsed: number, camera: THREE.Vector3, strength?: number): void; dispose(): void } {
   const n = RAINGARDEN.rainDrops;
   const rng = mulberry32(RAINGARDEN.seed + 101);
   const pos = new Float32Array(n * 4 * 3);
@@ -148,7 +148,10 @@ export function createRain(shelters: THREE.Box3[]): { mesh: THREE.Mesh; shelterU
   return {
     mesh,
     shelterUniform,
-    update(elapsed: number, camera: THREE.Vector3) {
+    /** `strength` (0..1, L6 season) thins the rain; at 0 it is hidden. */
+    update(elapsed: number, camera: THREE.Vector3, strength = 1) {
+      uniforms.uOpacity.value = RAIN_OPACITY * strength;
+      mesh.visible = strength > 0.01;
       uniforms.uTime.value = elapsed;
       (uniforms.uCamera.value as THREE.Vector3).copy(camera);
     },

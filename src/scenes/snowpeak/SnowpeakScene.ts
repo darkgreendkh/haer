@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { SNOWPEAK } from '../../config';
 import type { SceneContext } from '../../core/GameScene';
+import { activeComfort } from '../../core/settings';
+import { createSeasonDrift } from '../grassland/seasonDrift';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { createClouds } from '../grassland/clouds';
 import { createSky } from '../grassland/sky';
@@ -8,6 +10,7 @@ import { WORLD_DIAL } from '../interior/magicDoorState';
 import { createSoaringEagle } from '../world/creatures';
 import { ReleaseRitualSystem } from '../world/releaseRitual';
 import { WorldScene } from '../world/WorldScene';
+import { createWorldSeason } from '../world/worldSeason';
 import { addHeightfield } from '../world/terrain';
 import { createCloudSea } from './cloudsea';
 import { createFootprints } from './footprints';
@@ -22,6 +25,7 @@ import {
   buildSnowpeakTerrain,
   buildSummitFrame,
 } from './summit';
+import { SNOWPEAK_SEASON, SNOWPEAK_SURFACE } from './season';
 import { createSnowpeakAmbience } from './sound';
 import { WIND_DIR, type Wind, createDrift, createPrayerFlags, createWind } from './wind';
 
@@ -62,10 +66,16 @@ export class SnowpeakScene extends WorldScene {
     await ctx.yieldFrame();
 
     // Stage 2: plateau sky, distant pale-blue fog, warm sun and cool alpine hemisphere fill
-    this.scene.background = HORIZON.clone();
-    this.scene.fog = new THREE.Fog(HORIZON.clone(), FOG_NEAR, FOG_FAR);
+    const background = HORIZON.clone();
+    const fog = new THREE.Fog(HORIZON.clone(), FOG_NEAR, FOG_FAR);
+    this.scene.background = background;
+    this.scene.fog = fog;
     this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x9aa6b8, 0.8));
-    this.addKeyLight({ color: 0xfff6ea, intensity: 4.2, direction: SUN_DIR });
+    const sun = this.addKeyLight({ color: 0xfff6ea, intensity: 4.2, direction: SUN_DIR });
+    const baseSun = sun.color.clone();
+    // L6: the summit is white all year; its season shows in the light, the spindrift and a few winter flakes.
+    const season = createWorldSeason(SNOWPEAK_SURFACE, SNOWPEAK_SEASON);
+    const look = season.look;
     const sky = createSky({
       horizon: HORIZON,
       zenith: ZENITH,
@@ -78,6 +88,14 @@ export class SnowpeakScene extends WorldScene {
     this.scene.add(sky.mesh);
     this.onUpdate((frame) => {
       this.wind.update(frame.dt);
+      if (season.refresh()) {
+        background.copy(HORIZON).multiply(look.horizon);
+        fog.color.copy(background);
+        (sky.uniforms.uHorizon.value as THREE.Color).copy(HORIZON).multiply(look.horizon);
+        (sky.uniforms.uZenith.value as THREE.Color).copy(ZENITH).multiply(look.zenith);
+        sun.color.copy(baseSun).multiply(look.sun);
+        sun.intensity = 4.2 * look.sunIntensity;
+      }
       sky.update(frame.elapsed);
     });
     await ctx.yieldFrame();
@@ -146,9 +164,31 @@ export class SnowpeakScene extends WorldScene {
 
     // Stage 11: wind-blown snow drift
     const drift = createDrift(this.wind);
-    this.scene.add(drift.points);
-    this.onUpdate((frame) => drift.update(frame.dt, frame.elapsed, frame.camera.position));
-    this.onDispose(() => drift.dispose());
+    const flakes = createSeasonDrift(SNOWPEAK.seed, {
+      name: 'snowpeak-season-drift',
+      shelters: [new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...layout.hut.center), new THREE.Vector3(...layout.hut.size))],
+    });
+    this.scene.add(drift.points, flakes.points);
+    const grains = SNOWPEAK.drift;
+    let shownGrains = -1;
+    this.onUpdate((frame) => {
+      const n = Math.round(grains * Math.min(1, look.spindrift));
+      if (n !== shownGrains) {
+        drift.points.geometry.setDrawRange(0, n);
+        shownGrains = n;
+      }
+      drift.update(frame.dt, frame.elapsed, frame.camera.position);
+      flakes.update(
+        frame.elapsed,
+        frame.camera.position,
+        { petals: 0, leaves: 0, snow: look.snow },
+        { wind: Math.min(1, this.wind.strength.value), light: 1, reducedMotion: activeComfort.reducedMotion },
+      );
+    });
+    this.onDispose(() => {
+      drift.dispose();
+      flakes.dispose();
+    });
     await ctx.yieldFrame();
 
     // Stage 12: snow footprints
