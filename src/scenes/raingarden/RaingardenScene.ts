@@ -57,7 +57,7 @@ export class RaingardenScene extends WorldScene {
     };
     this.stillTarget = new THREE.Vector3(0, 2.2, 0);
     // L6: the garden's own season (blossom, turning trees, sleet and wet snow), following the calendar.
-    const season = createWorldSeason(RAINGARDEN_SURFACE, RAINGARDEN_SEASON);
+    const season = createWorldSeason('raingarden', RAINGARDEN_SURFACE, RAINGARDEN_SEASON);
     const su = season.uniforms;
     await ctx.yieldFrame();
 

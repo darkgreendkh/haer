@@ -91,8 +91,18 @@ test('applySeason writes the blended look into the shared uniforms', () => {
   expect(seasonUniforms.uPetalMix.value).toBe(0);
 });
 
-test('comfort settings keep a valid season preference and default to the calendar', () => {
-  expect(sanitizeComfort({}).season).toBe('auto');
-  expect(sanitizeComfort({ season: 'winter' }).season).toBe('winter');
-  expect(sanitizeComfort({ season: 'monsoon' as never }).season).toBe('auto');
+test('comfort settings keep a valid season per place and default to the calendar', () => {
+  expect(sanitizeComfort({}).seasons).toEqual({ grassland: 'auto', raingarden: 'auto', seaside: 'auto', snowpeak: 'auto', starlake: 'auto' });
+  const pinned = sanitizeComfort({ seasons: { starlake: 'summer', grassland: 'monsoon' } as never }).seasons;
+  expect(pinned.starlake).toBe('summer');
+  expect(pinned.grassland).toBe('auto');
+  expect(pinned.seaside).toBe('auto');
+});
+
+test('an older save with one season for everywhere carries it to every place', () => {
+  const s = sanitizeComfort({ season: 'winter' } as never).seasons;
+  expect(Object.values(s)).toEqual(['winter', 'winter', 'winter', 'winter', 'winter']);
+  // A place saved on its own wins over the old shared choice.
+  expect(sanitizeComfort({ season: 'winter', seasons: { starlake: 'summer' } } as never).seasons.starlake).toBe('summer');
+  expect('season' in sanitizeComfort({ season: 'winter' } as never)).toBe(false);
 });

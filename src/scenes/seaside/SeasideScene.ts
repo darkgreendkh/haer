@@ -57,7 +57,7 @@ export class SeasideScene extends WorldScene {
     this.ground = () => null;
     this.stillTarget = new THREE.Vector3(0, 2.2, -16);
     // L6: the town's own season (golden headlands in autumn, snow on the roofs in winter), by the calendar.
-    const season = createWorldSeason(SEASIDE_SURFACE, SEASIDE_SEASON);
+    const season = createWorldSeason('seaside', SEASIDE_SURFACE, SEASIDE_SEASON);
     const su = season.uniforms;
     const look = season.look;
     await ctx.yieldFrame();

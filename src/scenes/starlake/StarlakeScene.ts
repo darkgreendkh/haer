@@ -84,7 +84,7 @@ export class StarlakeScene extends WorldScene {
     this.stillTarget = new THREE.Vector3(2, 3.5, -25);
     this.lanternOrigin.set(-2.0, layout.waterY + 0.02, layout.boathouse.z0 - 3.5);
     // L6: the lake's own season (spring blossom, autumn reeds and leaves, winter snow on the shore), by the calendar.
-    const season = createWorldSeason(STARLAKE_SURFACE, STARLAKE_SEASON);
+    const season = createWorldSeason('starlake', STARLAKE_SURFACE, STARLAKE_SEASON);
     const su = season.uniforms;
     await ctx.yieldFrame();
 

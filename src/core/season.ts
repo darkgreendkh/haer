@@ -350,23 +350,59 @@ const look: SeasonLook = {
   snowFall: 0,
 };
 
-let version = 0;
+/**
+ * Places that keep a season of their own. Each follows the calendar or its own pinned season (comfort settings), so
+ * the star lake can stay a summer night while the meadow is snowed in. The castle hall is indoors: it has none.
+ */
+export type SeasonPlace = 'grassland' | 'raingarden' | 'seaside' | 'snowpeak' | 'starlake';
+export const SEASON_PLACES: readonly SeasonPlace[] = ['grassland', 'raingarden', 'seaside', 'snowpeak', 'starlake'];
 
-/** The season currently applied (summer until applySeason runs). */
+export function isSeasonPlace(v: unknown): v is SeasonPlace {
+  return typeof v === 'string' && (SEASON_PLACES as readonly string[]).includes(v);
+}
+
+/** Whose season a scene's settings row turns: its own, or the meadow's for the castle hall (which walks there). */
+export function seasonPlaceOf(sceneId: string): SeasonPlace | null {
+  if (sceneId === 'interior') return 'grassland';
+  return isSeasonPlace(sceneId) ? sceneId : null;
+}
+
+const placeWeights = {} as Record<SeasonPlace, SeasonWeights>;
+const placeVersions = {} as Record<SeasonPlace, number>;
+for (const p of SEASON_PLACES) {
+  placeWeights[p] = pureSeason('summer');
+  placeVersions[p] = 0;
+}
+
+/** The grassland's season currently applied (summer until applySeason runs). */
 export function currentSeason(): Readonly<SeasonLook> {
   return look;
 }
 
-/** Bumped by every applySeason, so a world can re-blend its own tables only when the season moved. */
-export function seasonVersion(): number {
-  return version;
+/** Season weights currently applied to a place. */
+export function seasonWeightsOf(place: SeasonPlace): Readonly<SeasonWeights> {
+  return placeWeights[place];
 }
 
-/** Blends the four profiles by `weights` into the shared uniforms and the frame-read look. */
-export function applySeason(weights: SeasonWeights): Readonly<SeasonLook> {
+/** Bumped by every applySeason for that place, so a world re-blends its own tables only when its season moved. */
+export function seasonVersionOf(place: SeasonPlace): number {
+  return placeVersions[place];
+}
+
+/**
+ * Sets a place's season. For the grassland this also blends its four profiles into the shared uniforms and the
+ * frame-read look; a small world blends its own tables on its next refresh (worldSeason).
+ */
+export function applySeason(weights: SeasonWeights, place: SeasonPlace = 'grassland'): Readonly<SeasonWeights> {
   const w = normalise(weights);
+  placeWeights[place] = w;
+  placeVersions[place]++;
+  if (place === 'grassland') applyGrassland(w);
+  return w;
+}
+
+function applyGrassland(w: SeasonWeights): void {
   const u = seasonUniforms;
-  version++;
   look.weights = w;
   look.dominant = dominantSeason(w);
   blendHex(u.uGrassRoot.value, w, (p) => p.grassRoot);
@@ -390,7 +426,6 @@ export function applySeason(weights: SeasonWeights): Readonly<SeasonLook> {
   look.petalFall = blendNum(w, (p) => p.petalFall);
   look.leafFall = blendNum(w, (p) => p.leafFall);
   look.snowFall = blendNum(w, (p) => p.snowFall);
-  return look;
 }
 
 /**

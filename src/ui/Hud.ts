@@ -1,5 +1,5 @@
 import { LOAD_FAILED_TEXT } from '../core/SceneManager';
-import type { SeasonPreference } from '../core/season';
+import type { SeasonPlace, SeasonPreference } from '../core/season';
 import { activeComfort, type ComfortSettings } from '../core/settings';
 import type { WorldTitle } from './worldTitles';
 
@@ -57,6 +57,10 @@ export class Hud {
   private readonly pauseWelcome: HTMLDivElement;
   private readonly pauseSeason: HTMLDivElement;
   private readonly seasonButtons: Array<{ pref: SeasonPreference; btn: HTMLButtonElement }> = [];
+  private readonly seasonRow: HTMLDivElement;
+  private readonly seasonText: HTMLSpanElement;
+  /** L6: whose season the settings row turns (the scene the walker is in); null hides the row. */
+  private seasonPlace: SeasonPlace | null = 'grassland';
   private readonly pauseSub: HTMLDivElement;
   private readonly pauseCard: HTMLDivElement;
   private readonly pauseKeys: HTMLDivElement;
@@ -216,14 +220,16 @@ export class Hud {
     this.speedInput = speed.input;
     this.speedValue = speed.val;
 
-    // L6: the meadow's season follows the calendar unless one is pinned here.
+    // L6: each place's season follows the calendar unless one is pinned here (the row turns the place you are in).
     const seasonRow = document.createElement('div');
+    this.seasonRow = seasonRow;
     Object.assign(seasonRow.style, {
       display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
       fontSize: '13px', color: INK_MUTED,
     });
     const seasonText = document.createElement('span');
     seasonText.textContent = '草原的季节';
+    this.seasonText = seasonText;
     const seasonPills = document.createElement('div');
     Object.assign(seasonPills.style, { display: 'flex', gap: '4px' });
     const seasonChoices: Array<[SeasonPreference, string]> = [
@@ -236,15 +242,17 @@ export class Hud {
       btn.dataset.season = pref;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        const place = this.seasonPlace;
+        if (!place) return;
         this.markSeason(pref);
-        this.callbacks.onComfortChange?.({ season: pref });
+        this.callbacks.onComfortChange?.({ seasons: { ...activeComfort.seasons, [place]: pref } });
       });
       this.seasonButtons.push({ pref, btn });
       seasonPills.appendChild(btn);
     }
     seasonRow.append(seasonText, seasonPills);
     this.pauseCard.appendChild(seasonRow);
-    this.markSeason(activeComfort.season);
+    this.markSeason(activeComfort.seasons.grassland);
 
     const reducedRow = document.createElement('label');
     Object.assign(reducedRow.style, {
@@ -405,7 +413,16 @@ export class Hud {
     this.speedValue.textContent = `${c.walkSpeed.toFixed(1)} m/s`;
     this.reducedInput.checked = c.reducedMotion;
     this.inscriptionInput.checked = c.showInscriptions;
-    this.markSeason(c.season);
+    if (this.seasonPlace) this.markSeason(c.seasons[this.seasonPlace]);
+  }
+
+  /** L6: point the season row at a place ("星空下的湖的季节"); null hides it (a place with no season of its own). */
+  setSeasonPlace(place: SeasonPlace | null, name: string): void {
+    this.seasonPlace = place;
+    this.seasonRow.style.display = place ? 'flex' : 'none';
+    if (!place) return;
+    this.seasonText.textContent = `${name}的季节`;
+    this.markSeason(activeComfort.seasons[place]);
   }
 
   /** L6: the entry page's season line ("此刻草原正值初冬"); null hides it. */

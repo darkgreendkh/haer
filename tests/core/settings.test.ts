@@ -31,7 +31,7 @@ test('comfort settings clamp to safe bounds and persist cleanly', () => {
     walkSpeed: 4.0,
     reducedMotion: true,
     showInscriptions: true,
-    season: 'auto',
+    seasons: { grassland: 'auto', raingarden: 'auto', seaside: 'auto', snowpeak: 'auto', starlake: 'auto' },
   });
 
   saveComfortSettings(clamped, store);

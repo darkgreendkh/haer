@@ -1,5 +1,5 @@
 import { PLAYER } from '../config';
-import { isSeasonName, type SeasonPreference } from './season';
+import { SEASON_PLACES, isSeasonName, type SeasonPlace, type SeasonPreference } from './season';
 
 const SETTINGS_KEY = 'haer:comfort:v1';
 const MEMORY_KEY = 'haer:memory:v1';
@@ -15,8 +15,14 @@ export interface ComfortSettings {
   reducedMotion: boolean;
   /** Shows quiet descriptive inscriptions while seated at viewpoints (H5). */
   showInscriptions: boolean;
-  /** L6: 'auto' follows the real calendar; a season name keeps the grassland in that season. */
-  season: SeasonPreference;
+  /** L6: each place's season: 'auto' follows the real calendar, a season name keeps that place in it. */
+  seasons: Record<SeasonPlace, SeasonPreference>;
+}
+
+function allSeasons(pref: SeasonPreference): Record<SeasonPlace, SeasonPreference> {
+  const out = {} as Record<SeasonPlace, SeasonPreference>;
+  for (const p of SEASON_PLACES) out[p] = pref;
+  return out;
 }
 
 export const DEFAULT_COMFORT: ComfortSettings = {
@@ -25,7 +31,7 @@ export const DEFAULT_COMFORT: ComfortSettings = {
   walkSpeed: PLAYER.walkSpeed,
   reducedMotion: false,
   showInscriptions: true,
-  season: 'auto',
+  seasons: allSeasons('auto'),
 };
 
 /** Live mutable comfort settings read by movement & camera without plumbing through every helper. */
@@ -40,14 +46,29 @@ function clamp(v: number, lo: number, hi: number): number {
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
 }
 
-export function sanitizeComfort(raw: Partial<ComfortSettings> | null | undefined): ComfortSettings {
+/** Earlier saves kept one season for every place; it carries over to all of them. */
+type StoredComfort = Partial<ComfortSettings> & { season?: unknown };
+
+function sanitizeSeasons(raw: StoredComfort | null | undefined): Record<SeasonPlace, SeasonPreference> {
+  const out = allSeasons(isSeasonName(raw?.season) ? raw.season : 'auto');
+  const stored = raw?.seasons as Partial<Record<string, unknown>> | undefined;
+  if (stored && typeof stored === 'object') {
+    for (const p of SEASON_PLACES) {
+      const v = stored[p];
+      if (v === 'auto' || isSeasonName(v)) out[p] = v;
+    }
+  }
+  return out;
+}
+
+export function sanitizeComfort(raw: StoredComfort | null | undefined): ComfortSettings {
   return {
     fovDeg: clamp(raw?.fovDeg ?? DEFAULT_COMFORT.fovDeg, 60, 90),
     mouseSensitivityScale: clamp(raw?.mouseSensitivityScale ?? DEFAULT_COMFORT.mouseSensitivityScale, 0.5, 1.8),
     walkSpeed: clamp(raw?.walkSpeed ?? DEFAULT_COMFORT.walkSpeed, 2.0, 4.0),
     reducedMotion: Boolean(raw?.reducedMotion ?? DEFAULT_COMFORT.reducedMotion),
     showInscriptions: raw?.showInscriptions === undefined ? DEFAULT_COMFORT.showInscriptions : Boolean(raw.showInscriptions),
-    season: isSeasonName(raw?.season) ? raw.season : 'auto',
+    seasons: sanitizeSeasons(raw),
   };
 }
 

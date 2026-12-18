@@ -74,7 +74,7 @@ export class SnowpeakScene extends WorldScene {
     const sun = this.addKeyLight({ color: 0xfff6ea, intensity: 4.2, direction: SUN_DIR });
     const baseSun = sun.color.clone();
     // L6: the summit is white all year; its season shows in the light, the spindrift and a few winter flakes.
-    const season = createWorldSeason(SNOWPEAK_SURFACE, SNOWPEAK_SEASON);
+    const season = createWorldSeason('snowpeak', SNOWPEAK_SURFACE, SNOWPEAK_SEASON);
     const look = season.look;
     const sky = createSky({
       horizon: HORIZON,
