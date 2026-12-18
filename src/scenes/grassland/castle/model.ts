@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CASTLE } from '../../../config';
 import { disposeObject3D } from '../../../render/dispose';
 import { addOutline } from '../../../render/outline';
+import { seasonUniforms } from '../../../core/season';
 import { createPaintedMaterial } from '../../../render/painted';
+import { createSeasonalPaintedMaterial } from '../../../render/seasonalPainted';
 import { type Blueprint, type Part, type PartKind, PALETTE } from './blueprint';
 import { solveTwoBone } from './legs';
 
@@ -345,6 +347,11 @@ export function createCastleModel(bp: Blueprint): CastleModel {
   const root = new THREE.Group();
   root.name = 'castle';
   const material = createPaintedMaterial({ vertexColors: true });
+  // L6: the meadow's winter settles on the roofs too, patched in the castle's own coordinates so it walks with it.
+  const roofMaterial = createSeasonalPaintedMaterial('snowcap', { vertexColors: true }, seasonUniforms, {
+    localNoise: true,
+    snowSlope: [0.15, 0.5],
+  });
 
   // ---- Superstructure: four merged groups plus one unlit window mesh and a separate hinged door leaf. ----
   const groups: Record<'hull' | 'walls' | 'roofs' | 'metal', THREE.BufferGeometry[]> = { hull: [], walls: [], roofs: [], metal: [] };
@@ -366,7 +373,7 @@ export function createCastleModel(bp: Blueprint): CastleModel {
   const outlineOf = { hull: OUTLINE_HULL, walls: OUTLINE_WALLS, roofs: OUTLINE_ROOFS, metal: OUTLINE_METAL };
   for (const key of ['hull', 'walls', 'roofs', 'metal'] as const) {
     if (groups[key].length === 0) continue;
-    const mesh = new THREE.Mesh(mergeOrThrow(groups[key], key), material);
+    const mesh = new THREE.Mesh(mergeOrThrow(groups[key], key), key === 'roofs' ? roofMaterial : material);
     mesh.name = `castle-${key}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

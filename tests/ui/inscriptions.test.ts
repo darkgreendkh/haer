@@ -31,3 +31,17 @@ test('the inscription never overlaps the 4 s sit hint', async () => {
   const { SETTLE_DELAY } = await import('../../src/ui/inscriptions');
   expect(SETTLE_DELAY).toBeGreaterThan(SIT_HINT_DURATION);
 });
+
+test('a seat speaks of the season it looks at, and keeps its base lines in summer', async () => {
+  const { SEASON_SEAT_INSCRIPTIONS, seatLines } = await import('../../src/ui/inscriptions');
+  const dir = new InscriptionDirector();
+  expect(dir.update(4.8, 'grassland-meadow', true, 'winter')).toBe(SEASON_SEAT_INSCRIPTIONS['grassland-meadow'].winter![0]);
+  dir.reset();
+  expect(dir.update(4.8, 'grassland-meadow', true, 'summer')).toBe(SEAT_INSCRIPTIONS['grassland-meadow'][0]);
+  // A seat with no lines for that season (the snow peak) keeps its own.
+  expect(seatLines('snowpeak-deck', 'winter')).toBe(SEAT_INSCRIPTIONS['snowpeak-deck']);
+  for (const [seat, bySeason] of Object.entries(SEASON_SEAT_INSCRIPTIONS)) {
+    expect(SEAT_INSCRIPTIONS[seat], seat).toBeDefined();
+    for (const lines of Object.values(bySeason)) expect(lines!.length).toBeGreaterThanOrEqual(2);
+  }
+});

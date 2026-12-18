@@ -3,6 +3,8 @@ export interface JournalEntry {
   sceneId: string;
   worldName: string;
   dateText: string;
+  /** L6: the place's season when the photo was taken ("初冬"); absent on entries from before seasons. */
+  seasonText?: string;
   note: string;
   thumbUrl: string;
   createdAt: number;

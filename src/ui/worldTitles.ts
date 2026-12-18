@@ -36,6 +36,14 @@ export class WorldTitleTracker {
     return title;
   }
 
+  /** Shows `title` through the same quiet reveal (the season greeting); returns it, or null when given null. */
+  present(title: WorldTitle | null): WorldTitle | null {
+    if (!title) return null;
+    this.active = title;
+    this.remaining = TITLE_SHOW_SECONDS;
+    return title;
+  }
+
   update(dt: number): WorldTitle | null {
     if (this.remaining <= 0) {
       this.active = null;

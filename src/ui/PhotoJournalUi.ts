@@ -230,7 +230,7 @@ export class PhotoJournalUi {
         cap.textContent = e.note ? `${e.note}` : e.worldName;
         Object.assign(cap.style, { fontSize: '13px', color: INK });
         const meta = document.createElement('div');
-        meta.textContent = `${e.worldName} · ${e.dateText}`;
+        meta.textContent = `${e.seasonText ? `${e.seasonText} · ` : ''}${e.worldName} · ${e.dateText}`;
         Object.assign(meta.style, { fontSize: '11px', color: MUTED });
         card.append(img, cap, meta);
         grid.appendChild(card);

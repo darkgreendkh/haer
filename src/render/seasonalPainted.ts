@@ -55,7 +55,12 @@ const FOLIAGE = /* glsl */ `
   sBase = mix( sBase, sLeaf, sLeafy );
 #endif
   // Winter: snow settles on whatever faces the sky, and stays there even where the ground is only half white.
-  float sTop = smoothstep( 0.3, 0.75, vPaintedWorldNY ) * smoothstep( 0.25, 0.55, seasonNoise( vPaintedWorldXZ * 1.3 ) + 0.2 );
+#ifdef SEASON_LOCAL_NOISE
+  vec2 sSnowXZ = vSeasonLocalXZ;
+#else
+  vec2 sSnowXZ = vPaintedWorldXZ;
+#endif
+  float sTop = smoothstep( SEASON_SLOPE_LO, SEASON_SLOPE_HI, vPaintedWorldNY ) * smoothstep( 0.25, 0.55, seasonNoise( sSnowXZ * 1.3 ) + 0.2 );
   sBase = mix( sBase, SEASON_SNOW, sTop * smoothstep( 0.0, 0.55, uSnowCover ) * 0.92 );
   diffuseColor.rgb = sBase;
 }
@@ -85,11 +90,31 @@ export function createSeasonalPaintedMaterial(
   surface: SeasonalSurface,
   opts: Parameters<typeof createPaintedMaterial>[0] = {},
   uniforms: SeasonSurfaceUniforms = seasonUniforms,
+  extra: {
+    /**
+     * Patch the snow by the mesh's own coordinates instead of the world's, for something that moves (the walking
+     * castle), so its roof snow rides along with it rather than sliding across.
+     */
+    localNoise?: boolean;
+    /**
+     * Upward-normal range over which snow settles, [none, full]; default [0.3, 0.75]. Lower it for steep storybook
+     * roofs (the castle's spires) that would otherwise stay bare under a full winter.
+     */
+    snowSlope?: readonly [number, number];
+  } = {},
 ): THREE.MeshToonMaterial {
   const mat = createPaintedMaterial(opts);
   const painted = mat.onBeforeCompile;
+  const local = extra.localNoise === true;
+  const slope = extra.snowSlope ?? [0.3, 0.75];
+  const slopeKey = extra.snowSlope ? `-s${slope[0]}_${slope[1]}` : '';
   mat.onBeforeCompile = (shader, renderer) => {
     painted.call(mat, shader, renderer);
+    if (local) {
+      shader.vertexShader = shader.vertexShader
+        .replace('varying float vPaintedWorldNY;', 'varying float vPaintedWorldNY;\nvarying vec2 vSeasonLocalXZ;')
+        .replace('vPaintedWorldXZ = paintedWp.xz;', 'vPaintedWorldXZ = paintedWp.xz;\n  vSeasonLocalXZ = transformed.xz;');
+    }
     const u = uniforms;
     Object.assign(shader.uniforms, {
       uGroundMul: u.uGroundMul,
@@ -103,11 +128,13 @@ export function createSeasonalPaintedMaterial(
       uBlossom: u.uBlossom,
       uSnowCover: u.uSnowCover,
     });
+    const localDecl = (local ? '#define SEASON_LOCAL_NOISE\nvarying vec2 vSeasonLocalXZ;\n' : '')
+      + `#define SEASON_SLOPE_LO ${slope[0].toFixed(3)}\n#define SEASON_SLOPE_HI ${slope[1].toFixed(3)}\n`;
     shader.fragmentShader = shader.fragmentShader
-      .replace('varying float vPaintedWorldNY;', `varying float vPaintedWorldNY;\n${DEFINES[surface]}${DECLS}`)
+      .replace('varying float vPaintedWorldNY;', `varying float vPaintedWorldNY;\n${DEFINES[surface]}${localDecl}${DECLS}`)
       .replace('#include <color_fragment>', surface === 'ground' ? GROUND : FOLIAGE);
   };
-  mat.customProgramCacheKey = () => `painted-season-${surface}`;
+  mat.customProgramCacheKey = () => `painted-season-${surface}${local ? '-local' : ''}${slopeKey}`;
   return mat;
 }
 

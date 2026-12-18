@@ -558,8 +558,8 @@ export class Hud {
  * Runs the whole boot behind the loading overlay. On success the overlay hides; on failure it
  * stays visible with the failure text and the cause is logged (never rethrown).
  */
-export async function bootWithOverlay(hud: Hud, boot: () => Promise<void>): Promise<void> {
-  hud.setLoading(LOADING_TEXT);
+export async function bootWithOverlay(hud: Hud, boot: () => Promise<void>, text: string = LOADING_TEXT): Promise<void> {
+  hud.setLoading(text);
   try {
     await boot();
     hud.setLoading(null);

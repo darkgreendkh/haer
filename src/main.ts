@@ -7,8 +7,8 @@ import { Sfx } from './audio/SfxPlayer';
 import { AUDIO, RENDER, WORLD } from './config';
 import { BreathRhythm } from './core/BreathRhythm';
 import {
-  SEASONS, SEASON_PLACES, applySeason, isSeasonName, resolveSeason, seasonLabel, seasonPlaceOf,
-  type SeasonPlace, type SeasonPreference, type SeasonWeights,
+  SEASONS, SEASON_PLACES, applySeason, dominantSeason, isSeasonName, resolveSeason, seasonLabel, seasonPlaceOf,
+  seasonWeightsOf, type SeasonName, type SeasonPlace, type SeasonPreference, type SeasonWeights,
 } from './core/season';
 import { Engine } from './core/Engine';
 import { DomFader } from './core/Fade';
@@ -42,6 +42,7 @@ import { RELEASE_BY_SCENE } from './scenes/world/releaseRitual';
 import { DebugHooks } from './ui/debugHooks';
 import { DebugPanel } from './ui/DebugPanel';
 import { Hud, bootWithOverlay } from './ui/Hud';
+import { SeasonGreeter, loadingTextFor, seasonLineFor } from './ui/seasonWords';
 import { DISPLAY_SECONDS as INSCRIPTION_SECONDS, InscriptionDirector, SETTLE_DELAY as INSCRIPTION_DELAY } from './ui/inscriptions';
 import { IntroCamera } from './ui/introCamera';
 import { OnboardingHints } from './ui/Onboarding';
@@ -113,7 +114,27 @@ async function boot(hud: Hud): Promise<void> {
     seasonState[place] = { pref, now, target: now, moving: false };
     applySeason(now, place);
   }
-  const syncSeasonLine = () => hud.setSeasonLine(`此刻草原正值${seasonLabel(seasonState.grassland.pref)}`);
+  /** The preference of the place a scene stands in (the hall's is the meadow's); null where there are no seasons. */
+  const seasonPrefOf = (sceneId: string): SeasonPreference | null => {
+    const place = seasonPlaceOf(sceneId);
+    return place ? seasonState[place].pref : null;
+  };
+  /** The season a scene's place shows right now (follows a settings change as it eases in). */
+  const seasonNowOf = (sceneId: string): SeasonName | null => {
+    const place = seasonPlaceOf(sceneId);
+    return place ? dominantSeason(seasonWeightsOf(place)) : null;
+  };
+  // The entry page names the place the walk is about to start in.
+  const syncSeasonLine = () =>
+    hud.setSeasonLine(seasonLineFor(params.scene, seasonPrefOf(params.scene) ?? seasonState.grassland.pref));
+  // Once a season, per place: "初冬的辽阔草原". A ?season= preview never counts as the season having turned.
+  const greeter = new SeasonGreeter();
+  const greetFor = (sceneId: string) => {
+    const pref = seasonPrefOf(sceneId);
+    return pref && !seasonOverride && !params.still ? greeter.onArrive(sceneId, pref) : null;
+  };
+  // The first scene loads behind the entry page; its greeting waits until the walk begins.
+  let greetOnEnter: string | null = null;
   const applySeasonPrefs = (prefs: Record<SeasonPlace, SeasonPreference>) => {
     for (const place of SEASON_PLACES) {
       const st = seasonState[place];
@@ -324,10 +345,13 @@ async function boot(hud: Hud): Promise<void> {
     const cur = manager.current;
     if (!cur) return;
     const worldName = WORLD_TITLES[cur.id]?.name ?? cur.id;
+    const seasonPref = seasonPrefOf(cur.id);
+    const seasonText = seasonPref ? seasonLabel(seasonPref) : undefined;
     pendingCapture = (src) => {
       const card = composePostcard(src, {
         aspect: settings.aspect,
         worldName,
+        seasonText,
         note: settings.note,
         extraWatercolour: settings.extraWatercolour,
       });
@@ -338,6 +362,7 @@ async function boot(hud: Hud): Promise<void> {
         sceneId: cur.id,
         worldName,
         dateText: card.dateText,
+        seasonText,
         note: settings.note.trim(),
         thumbUrl: card.thumbUrl,
         createdAt: Date.now(),
@@ -416,7 +441,10 @@ async function boot(hud: Hud): Promise<void> {
       // E4: reveal poetic world title on first arrival (skip silent initial boot screen).
       const silent = !firstSceneLoaded || params.still;
       firstSceneLoaded = true;
-      hud.setWorldTitle(titles.onArrive(scene.id, silent));
+      const title = titles.onArrive(scene.id, silent);
+      if (title) hud.setWorldTitle(title);
+      else if (silent) greetOnEnter = scene.id;
+      else hud.setWorldTitle(titles.present(greetFor(scene.id)));
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
       if (params.still) {
         // Fixed pose; player.update is skipped in still mode so nothing overrides it.
@@ -445,7 +473,7 @@ async function boot(hud: Hud): Promise<void> {
       showSeasonPlace(scene.id);
       if (!params.still) {
         recordVisitedWorld(scene.id);
-        hud.setWorldTitle(titles.onArrive(scene.id, false));
+        hud.setWorldTitle(titles.onArrive(scene.id, false) ?? titles.present(greetFor(scene.id)));
       }
       if (params.debug) debugHooks.install(sceneDebugHooks(scene));
     },
@@ -571,6 +599,11 @@ async function boot(hud: Hud): Promise<void> {
       const lockedLook = input.consumeMouseDelta();
       const look = framing ? consumePhotoLook() : lockedLook;
       const playing = input.locked && !manager.busy;
+      if (greetOnEnter !== null && playing && !intro.active) {
+        // Only for the scene it was meant for: walking through a portal first drops it.
+        if (greetOnEnter === cur.id) hud.setWorldTitle(titles.present(greetFor(cur.id)));
+        greetOnEnter = null;
+      }
       const moved = move.forward !== 0 || move.right !== 0 || move.jump;
 
       if (intro.active) {
@@ -621,6 +654,7 @@ async function boot(hud: Hud): Promise<void> {
           dt,
           playing && player.sitting ? player.currentSeatId : null,
           activeComfort.showInscriptions && !overlayActive,
+          player.sitting ? seasonNowOf(cur.id) : null,
         ),
       );
     }
@@ -670,4 +704,4 @@ async function boot(hud: Hud): Promise<void> {
 }
 
 const hud = new Hud(document.body);
-void bootWithOverlay(hud, () => boot(hud));
+void bootWithOverlay(hud, () => boot(hud), loadingTextFor(parseParams(window.location.search).scene));

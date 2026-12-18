@@ -58,11 +58,46 @@ export function lightSnapshot(root: THREE.Object3D): Array<[string, boolean]> {
 }
 
 /**
+ * A fixed pure-CPU workload: ~4 ms on the development machine when nothing else runs. Timed around every measured
+ * load so a stage's time can be read against how much CPU this worker is actually getting right then.
+ */
+function referenceWork(): number {
+  let x = 0;
+  const a = new Float64Array(4096);
+  for (let k = 0; k < 100; k++) {
+    for (let i = 0; i < 4096; i++) {
+      a[i] = Math.sin(a[i] + i * 0.001 + k) * 0.5 + x * 1e-9;
+      x += a[i];
+    }
+  }
+  return x;
+}
+
+/** referenceWork's time on an idle development machine (measured 3.9-4.1 ms). */
+const REFERENCE_QUIET_MS = 4;
+
+/** How much slower than idle this worker runs right now (never below 1: a fast machine does not tighten the gate). */
+function loadSlowdown(): number {
+  const times: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const t0 = performance.now();
+    referenceWork();
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  return Math.max(1, times[1] / REFERENCE_QUIET_MS);
+}
+
+/**
  * Loads a fresh scene once untimed (warm-up: JIT, module-level caches) and then `runs` more times, timing the
  * synchronous work between yieldFrame calls (the last entry runs from the last yield to the end of load). Returns
- * the per-stage minimum. A genuinely heavy stage is slow in every run; a scheduling spike from parallel workers
- * lands on a random stage of a random run (measured: 20-70 ms spikes, never the same stage twice), so the minimum
- * over several runs discards it without hiding real cost.
+ * the per-stage minimum, in idle-machine milliseconds.
+ *
+ * Two kinds of noise are removed. A scheduling spike from parallel workers lands on a random stage of a random run
+ * (measured: 20-70 ms spikes, never the same stage twice), so the minimum over several runs discards it. A whole
+ * suite running at once can also starve this worker for seconds, slowing every run alike; each run is therefore
+ * divided by the slowdown of a fixed reference workload timed just before and after it. A genuinely heavy stage
+ * stays heavy after both.
  */
 export async function stageDurations(make: () => GameScene, runs = 3): Promise<number[]> {
   const measure = async (): Promise<number[]> => {
@@ -82,8 +117,14 @@ export async function stageDurations(make: () => GameScene, runs = 3): Promise<n
   // Warm-up, discarded. This hides first-visit JIT and module-setup cost on purpose: the 30 ms gate the world tests
   // apply is a smoke test for the ~8 ms per-stage browser target, not a measurement of a cold first load.
   await measure();
+  referenceWork();
   const all: number[][] = [];
-  for (let r = 0; r < runs; r++) all.push(await measure());
+  for (let r = 0; r < runs; r++) {
+    const before = loadSlowdown();
+    const run = await measure();
+    const slowdown = Math.min(before, loadSlowdown());
+    all.push(run.map((ms) => ms / slowdown));
+  }
   return all[0].map((_, i) => Math.min(...all.map((run) => run[i] ?? Infinity)));
 }
 

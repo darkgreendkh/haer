@@ -6,6 +6,8 @@ export interface PostcardOptions {
   note?: string;
   extraWatercolour?: boolean;
   date?: Date;
+  /** L6: the season the place was in when the card was made ("初冬"), stamped before the world's name. */
+  seasonText?: string;
 }
 
 export interface ComposedPostcard {
@@ -124,7 +126,9 @@ export function composePostcard(
   ctx.fillStyle = '#7a6850';
   ctx.font = `17px ${SERIF}`;
   ctx.textAlign = 'right';
-  const stamp = note.length > 0 ? `${opts.worldName} · ${dateText}` : `会走路的魔法城堡 · ${dateText}`;
+  const season = (opts.seasonText ?? '').trim();
+  const where = note.length > 0 ? opts.worldName : '会走路的魔法城堡';
+  const stamp = season.length > 0 ? `${season} · ${where} · ${dateText}` : `${where} · ${dateText}`;
   ctx.fillText(stamp, out.width - pad - 4, baseLineY + 2);
 
   // Create lightweight thumbnail for IndexedDB journal storage

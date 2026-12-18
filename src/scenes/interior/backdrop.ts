@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { WORLD } from '../../config';
+import { currentSeason, seasonUniforms, type SeasonWeights } from '../../core/season';
 import { disposeObject3D } from '../../render/dispose';
 import { createPaintedMaterial } from '../../render/painted';
+import { createSeasonalPaintedMaterial } from '../../render/seasonalPainted';
 import { createClouds } from '../grassland/clouds';
 import { createSky } from '../grassland/sky';
 
@@ -79,7 +81,8 @@ export function createBackdrop(): { group: THREE.Group; update(dt: number, ridin
   // Lush grassland ground disc about 20 m below the castle floor
   const groundGeo = new THREE.CircleGeometry(GROUND_RADIUS, 48);
   groundGeo.rotateX(-Math.PI / 2);
-  const groundMat = createPaintedMaterial({ color: 0x739954 });
+  // L6: the meadow below the windows wears the grassland's season (its tint, its snow).
+  const groundMat = createSeasonalPaintedMaterial('ground', { color: 0x739954 }, seasonUniforms);
   const ground = new THREE.Mesh(groundGeo, groundMat);
   ground.position.y = GROUND_Y;
   ground.castShadow = false;
@@ -87,10 +90,30 @@ export function createBackdrop(): { group: THREE.Group; update(dt: number, ridin
   vista.add(ground);
 
   // Three layered distant mountain silhouette rings fading into the warm horizon haze
-  vista.add(buildMountainRing(140, 26, 14, 0.4, 0x6f9264));
-  vista.add(buildMountainRing(240, 44, 22, 2.1, 0x7a9688));
-  vista.add(buildMountainRing(360, 68, 30, 4.3, 0x9aa9b5));
+  const rings = [
+    buildMountainRing(140, 26, 14, 0.4, 0x6f9264),
+    buildMountainRing(240, 44, 22, 2.1, 0x7a9688),
+    buildMountainRing(360, 68, 30, 4.3, 0x9aa9b5),
+  ];
+  vista.add(...rings);
   group.add(vista);
+  const ringBase = rings.map((r) => (r.material as THREE.MeshToonMaterial).color.clone());
+  const skyHorizon = (sky.uniforms.uHorizon.value as THREE.Color).clone();
+  const skyZenith = (sky.uniforms.uZenith.value as THREE.Color).clone();
+  let seasonSeen: SeasonWeights | null = null;
+  /** Follows the meadow's season: the near hills take its tint (autumn ochre, winter snow-pale), the sky its cast. */
+  const applySeasonLook = (): void => {
+    const look = currentSeason();
+    if (look.weights === seasonSeen) return;
+    seasonSeen = look.weights;
+    rings.forEach((r, i) => {
+      // The far ridges are mostly haze already: they take less of it.
+      (r.material as THREE.MeshToonMaterial).color.copy(ringBase[i]).lerp(look.mountainTint, look.mountainMix * (1 - i * 0.25));
+    });
+    (sky.uniforms.uHorizon.value as THREE.Color).copy(skyHorizon).multiply(look.horizonMul);
+    (sky.uniforms.uZenith.value as THREE.Color).copy(skyZenith).multiply(look.zenithMul);
+  };
+  applySeasonLook();
 
   // Clouds drift gently only while sitting & riding the castle (W6)
   const clouds = createClouds(WORLD.seed + 3, 4);
@@ -101,6 +124,7 @@ export function createBackdrop(): { group: THREE.Group; update(dt: number, ridin
   return {
     group,
     update(dt: number, riding: boolean) {
+      applySeasonLook();
       const target = riding ? 1 : 0;
       rideSpeed += (target - rideSpeed) * (1 - Math.exp(-dt * 1.4));
       if (rideSpeed > 0.002) {
